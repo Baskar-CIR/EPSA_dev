@@ -446,9 +446,21 @@ def _normalize_electrical_payload(
         if "feeder_id" in row and row.get("feeder_id") is not None:
             row["feeder_id"] = _to_str(row.get("feeder_id"))
 
+    try:
+        from app.api.v1.endpoints.pdf.bess_mandatory_fields import filter_bess_properties_for_report
+    except ImportError:
+        filter_bess_properties_for_report = None  # type: ignore[assignment,misc]
+
+    filtered_bess_lines: List[Dict[str, Any]] = []
     for row in bess_distribution_lines:
-        if isinstance(row, dict) and row.get("feeder_id") is not None:
+        if not isinstance(row, dict):
+            continue
+        if row.get("feeder_id") is not None:
             row["feeder_id"] = _to_str(row.get("feeder_id"))
+        if filter_bess_properties_for_report is not None:
+            row = filter_bess_properties_for_report(row)
+        filtered_bess_lines.append(row)
+    bess_distribution_lines = filtered_bess_lines
 
     return {
         "county": county,

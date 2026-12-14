@@ -433,6 +433,9 @@ import { FLOOD_ZONE_REPORT_LEGEND } from '@/constants/floodZoneStyles';
         case 'electrical-distribution-bess':
         case 'electrical-distribution-bess-charging':
         case 'electrical-distribution-bess-discharging':
+        case 'distribution-bess':
+        case 'distribution-bess-charging':
+        case 'distribution-bess-discharging':
           return {
             title: 'BESS Distribution Lines',
             items: [

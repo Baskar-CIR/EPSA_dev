@@ -16,6 +16,7 @@ import {
   allBessDistributionFeatures,
   isBessDistributionReportTabId,
 } from './bessDistributionUtils';
+import { limitBessFeaturesForDisplay } from './bessDistributionDisplayLimit';
 import { limitFeaturesForDisplay } from './electricalDistributionDisplayLimit';
 import { PENDING_EVENT } from './mapLoading';
 import { fetchGeoserver, GEOSERVER_BASE_URL } from '@/lib/geoserver';
@@ -43,6 +44,7 @@ import { processSubstationsProperties } from '@/components/map/popup/Substations
 import { processDistributionProperties } from '@/components/map/popup/DistributionLinesPopup';
 import { processWindTurbineProperties } from '@/components/map/popup/WindTurbinePopup';
 import { processFiberOpticCableProperties } from '@/components/map/popup/FiberOpticCablePopup';
+import { buildBessReportMapPopupSections } from './bessDistributionReportPopup';
 import { FLOOD_ZONE_FILL_OPACITY, floodZoneReportColor } from '@/constants/floodZoneStyles';
 
 type PopupFormatter = { title?: (p: Record<string, any>) => string; process: (p: Record<string, any>) => GroupedProperties };
@@ -133,6 +135,20 @@ const ADDED_POPUP_LAYERS = [
   'protected-species-analysis-fill', 'service-territories-fill', 'soil-fill', 'financial-incentives-fill',
   'report-wind-regions-fill', 'report-wind-hurricane-line', 'report-wind-contours-line',
 ];
+
+/** Report-map BESS overlay layers (unified + legacy per-category ids). */
+const BESS_REPORT_HOVER_LAYERS = [
+  'infra-bess-distribution-1mi-line',
+  'infra-bess-distribution-1mi-fill',
+  'infra-bess-distribution-1mi-outline',
+  'infra-bess-distribution-1mi-charging-line',
+  'infra-bess-distribution-1mi-charging-fill',
+  'infra-bess-distribution-1mi-discharging-line',
+  'infra-bess-distribution-1mi-discharging-fill',
+];
+
+const isBessReportLayerId = (layerId: string): boolean =>
+  layerId.includes('bess-distribution') || layerId.includes('infra-bess-distribution');
 
 const CONUS_BOUNDS: [[number, number], [number, number]] = [[-125, 24], [-66.5, 49.5]];
 const WIND_LAYER = 'epsa:ASCE722_Wind_RC_I_IV_Vmph';
@@ -443,8 +459,65 @@ export const useSectionLayers = ({
     return `<div class="popup-container"><div class="popup-title">${title}</div><div class="popup-scroll-container"><div class="popup-content"><table class="popup-table">${body}</table></div></div></div>`;
   }
 
+  /**
+   * Report-map BESS hover: same curated attributes + labels as the layer tables
+   * (Charging / Discharging / Other), not the main-map GetFeatureInfo popup.
+   */
+  function popupHTMLForBessFeatures(
+    features: Array<{ properties?: Record<string, unknown> | null }>,
+  ): string {
+    const sections = buildBessReportMapPopupSections(features);
+    if (!sections.length) {
+      return `<div class="popup-container"><div class="popup-title">BESS Distribution</div><div class="popup-scroll-container"><div class="popup-content"><table class="popup-table"><tbody><tr><td class="popup-label">No attributes</td><td class="popup-value">-</td></tr></tbody></table></div></div></div>`;
+    }
+
+    const body = sections
+      .map((section) => {
+        const categoryHeader = `<tr class="group-header"><td colspan="2" class="popup-group-header">${section.categoryTitle}</td></tr>`;
+        const blocksHtml = section.blocks
+          .map((block) => {
+            const heading = block.heading
+              ? `<tr class="group-header"><td colspan="2" class="popup-group-header">${block.heading}</td></tr>`
+              : '';
+            const rows = block.fields
+              .map(
+                (f) =>
+                  `<tr><td class="popup-label"><strong>${f.label}</strong></td><td class="popup-value">${f.value}</td></tr>`,
+              )
+              .join('');
+            return `${heading}${rows}`;
+          })
+          .join('');
+        return `<tbody>${categoryHeader}${blocksHtml}</tbody>`;
+      })
+      .join('');
+
+    return `<div class="popup-container"><div class="popup-title">BESS Distribution</div><div class="popup-scroll-container"><div class="popup-content"><table class="popup-table">${body}</table></div></div></div>`;
+  }
+
+  function bessHoverFeatureKey(
+    features: Array<{ id?: string | number; properties?: Record<string, unknown> | null }>,
+  ): string {
+    const ids = features
+      .map((f) => {
+        const p = (f.properties || {}) as Record<string, unknown>;
+        return [
+          f.id ?? '',
+          p.circuit_id ?? '',
+          p.category ?? '',
+          p.sub_category ?? '',
+          p.owner_name ?? '',
+        ].join('|');
+      })
+      .sort();
+    return `bess|${ids.join(';;')}`;
+  }
+
   /** Popup HTML for a report-map feature: the main map's formatter when it finds fields, else the raw table. */
   function popupHTMLForLayer(layerId: string, properties: Record<string, any>): string {
+    if (isBessReportLayerId(layerId)) {
+      return popupHTMLForBessFeatures([{ properties }]);
+    }
     const entry = REPORT_POPUP_FORMATTERS.find(([prefix]) => layerId.startsWith(prefix))?.[1];
     if (entry) {
       try {
@@ -460,6 +533,7 @@ export const useSectionLayers = ({
   }
 
   function getPopupTitleForLayer(layerId: string): string {
+    if (isBessReportLayerId(layerId)) return 'BESS Distribution';
     if (layerId.includes('distribution')) return 'Distribution Feature';
     if (layerId.includes('transmission')) return 'Transmission Line';
     if (layerId.includes('substation')) return 'Substation';
@@ -492,9 +566,20 @@ export const useSectionLayers = ({
    * at once; the pointer inside it keeps it open (scrolling, dragging) and leaving both closes it
    * after a delay.
    */
-  function createHoverPopup(mapInstance: mapboxgl.Map, showDelayMs: number, hideDelayMs: number) {
+  function createHoverPopup(
+    mapInstance: mapboxgl.Map,
+    showDelayMs: number,
+    hideDelayMs: number,
+    options?: { className?: string; maxWidth?: string },
+  ) {
     // Offset: a gap between pointer and popup, so the neighbouring feature stays reachable.
-    const popup = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, className: 'custom-popup', offset: 12 });
+    const popup = new mapboxgl.Popup({
+      closeButton: false,
+      closeOnClick: false,
+      className: options?.className ?? 'custom-popup',
+      maxWidth: options?.maxWidth ?? '420px',
+      offset: 12,
+    });
     let showTimer: any = null;
     let hideTimer: any = null;
     let boundEl: HTMLElement | null = null;
@@ -564,8 +649,28 @@ export const useSectionLayers = ({
     showDelayMs = 150,
     hideDelayMs = 600
   ): () => void {
-    const tooltip = createHoverPopup(mapInstance, showDelayMs, hideDelayMs);
+    const isBessLayer = isBessReportLayerId(layerId);
+    const tooltip = createHoverPopup(
+      mapInstance,
+      showDelayMs,
+      hideDelayMs,
+      isBessLayer
+        ? { className: 'custom-popup bess-distribution-popup', maxWidth: '462px' }
+        : undefined,
+    );
     const onMove = (e: any) => {
+      // BESS: gather every overlapping segment so Charging + Discharging + Other all show.
+      if (isBessLayer) {
+        const drawn = BESS_REPORT_HOVER_LAYERS.filter((id) => mapInstance.getLayer(id));
+        const features = drawn.length
+          ? mapInstance.queryRenderedFeatures(e.point, { layers: drawn })
+          : (e.features || []);
+        if (!features.length) return;
+        tooltip.hover(e.lngLat, bessHoverFeatureKey(features), () =>
+          popupHTMLForBessFeatures(features),
+        );
+        return;
+      }
       const feature = e.features && e.features[0];
       if (!feature || !feature.properties) return;
       tooltip.hover(e.lngLat, featureKey(layerId, feature), () => popupHTMLForLayer(layerId, feature.properties));
@@ -577,6 +682,42 @@ export const useSectionLayers = ({
     return () => {
       try { mapInstance.off('mousemove', layerId, onMove); } catch {}
       try { mapInstance.off('mouseleave', layerId, onLeave); } catch {}
+      tooltip.remove();
+    };
+  }
+
+  /**
+   * Single map-level hover for all BESS report layers: one popup with every
+   * overlapping category/sub_category at the pointer.
+   */
+  function attachBessHoverTooltip(
+    mapInstance: mapboxgl.Map,
+    showDelayMs = 150,
+    hideDelayMs = 600,
+  ): () => void {
+    // 10% wider than the standard 420px report hover popup.
+    const tooltip = createHoverPopup(mapInstance, showDelayMs, hideDelayMs, {
+      className: 'custom-popup bess-distribution-popup',
+      maxWidth: '462px',
+    });
+    const onMove = (e: mapboxgl.MapMouseEvent) => {
+      const drawn = BESS_REPORT_HOVER_LAYERS.filter((id) => mapInstance.getLayer(id));
+      if (!drawn.length) {
+        tooltip.scheduleHide();
+        return;
+      }
+      const features = mapInstance.queryRenderedFeatures(e.point, { layers: drawn });
+      if (!features.length) {
+        tooltip.scheduleHide();
+        return;
+      }
+      tooltip.hover(e.lngLat, bessHoverFeatureKey(features), () =>
+        popupHTMLForBessFeatures(features),
+      );
+    };
+    mapInstance.on('mousemove', onMove);
+    return () => {
+      try { mapInstance.off('mousemove', onMove); } catch {}
       tooltip.remove();
     };
   }
@@ -599,6 +740,16 @@ export const useSectionLayers = ({
         return;
       }
       const layerId = (feature.layer && (feature.layer as any).id) || '';
+      if (isBessReportLayerId(layerId)) {
+        const bessDrawn = BESS_REPORT_HOVER_LAYERS.filter((id) => mapInstance.getLayer(id));
+        const bessFeatures = bessDrawn.length
+          ? mapInstance.queryRenderedFeatures(e.point, { layers: bessDrawn })
+          : features;
+        tooltip.hover(e.lngLat, bessHoverFeatureKey(bessFeatures), () =>
+          popupHTMLForBessFeatures(bessFeatures),
+        );
+        return;
+      }
       tooltip.hover(e.lngLat, featureKey(layerId, feature), () => popupHTMLForLayer(layerId, feature.properties as any));
     };
     mapInstance.on('mousemove', onMove);
@@ -3020,7 +3171,8 @@ export const useSectionLayers = ({
         const sourceId = 'infra-bess-distribution-1mi';
         if (electricalData?.bess_distribution_1mi) {
           const allFeatures = allBessDistributionFeatures(electricalData.bess_distribution_1mi);
-          const { displayFeatures: bessDisplayFeatures } = limitFeaturesForDisplay(allFeatures);
+          const { displayFeatures: bessDisplayFeatures } =
+            limitBessFeaturesForDisplay(allFeatures);
           const filteredFc: GeoJSON.FeatureCollection = {
             type: 'FeatureCollection',
             features: bessDisplayFeatures,
@@ -3055,7 +3207,6 @@ export const useSectionLayers = ({
               'line-opacity': 1,
             },
           });
-          hoverCleanupsRef.current.push(attachHoverTooltip(mapInstance, `${sourceId}-line`));
           mapInstance.addLayer({
             id: `${sourceId}-fill`,
             type: 'fill',
@@ -3077,7 +3228,8 @@ export const useSectionLayers = ({
               'line-opacity': 0.45,
             },
           });
-          hoverCleanupsRef.current.push(attachHoverTooltip(mapInstance, `${sourceId}-fill`));
+          // One hover for all BESS layers: Charging + Discharging + Other at the pointer.
+          hoverCleanupsRef.current.push(attachBessHoverTooltip(mapInstance));
           if (aoiFeatures && aoiFeatures.length > 0) {
             const circleSourceId = 'bess-distribution-circle-1mi';
             const circleLayerId = `${circleSourceId}-line`;

@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import mapboxgl from 'mapbox-gl';
+import * as turf from '@turf/turf';
 import type { ProjectType } from '@/constants/projectTypes';
 import { Sidebar, ReportSection } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
@@ -13,6 +15,20 @@ import { TabProvider, useTabContext } from './contexts/TabContext';
 import { DownloadModal } from './utils/downloadModal';
 import { KMLExportModal } from './utils/kmlExportModal';
 import type { ReportManifest } from '../../hooks/useReportManifest';
+import {
+  captureVerifiedBessMapScreenshot,
+  isAcceptableBessMapScreenshot,
+} from './utils/bessMapScreenshot';
+import { clearElectricalMapLayers } from './utils/electricalMapLayerCleanup';
+import { oneMileAoiBufferCollection } from './utils/reportBufferUtils';
+import { limitBessFeaturesForDisplay } from './utils/bessDistributionDisplayLimit';
+import {
+  BESS_DISTRIBUTION_LINE_COLOR,
+  BESS_DISTRIBUTION_TAB_ID,
+  allBessDistributionFeatures,
+  bessScreenshotForUnifiedTab,
+  electricalScreenshotsForBessPanel,
+} from './utils/bessDistributionUtils';
 
 interface ChunkedReportViewProps {
   projectNo: string;
@@ -50,6 +66,13 @@ function ChunkedReportViewInner({
   const detailsPanelRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapComponentRef>(null);
   const aoiFeatures = useReportStore((state) => state.reportData.aoiFeatures);
+  const updateSectionScreenshot = useReportStore(
+    (state) => state.updateSectionScreenshot,
+  );
+  const bessMapImageRecapturedRef = useRef(false);
+  /** Client-captured BESS map image (job screenshots are often empty/stale). */
+  const [bessMapScreenshot, setBessMapScreenshot] = useState<string | null>(null);
+  const bessMapScreenshotRef = useRef<string | null>(null);
 
   // Export modal state
   const [isDownloadModalOpen, setIsDownloadModalOpen] = useState(false);
@@ -70,10 +93,24 @@ function ChunkedReportViewInner({
   const { allSections, isLoadingAll, loadedCount, totalCount } =
     useAllSections(jobId, manifest);
 
-  
+  // Drop stale job BESS map stills until a verified purple capture is available.
+  const allSectionsWithOverrides = useMemo(() => {
+    const electrical = allSections.electrical;
+    if (!electrical) return allSections;
+    return {
+      ...allSections,
+      electrical: {
+        ...electrical,
+        screenshots: electricalScreenshotsForBessPanel(
+          electrical.screenshots ?? {},
+          bessMapScreenshot,
+        ),
+      },
+    };
+  }, [allSections, bessMapScreenshot]);
 
   // Derive active section data from allSections
-  const activeEntry = allSections[activeSectionKey];
+  const activeEntry = allSectionsWithOverrides[activeSectionKey];
   const activeData = activeEntry?.section?.data ?? null;
   const activeScreenshotUrl = activeEntry?.screenshotUrl ?? null;
   const activeScreenshots = activeEntry?.screenshots ?? {};
@@ -122,6 +159,13 @@ function ChunkedReportViewInner({
     }
   }, [activeSection]);
 
+  // Reset BESS image override when switching report jobs.
+  useEffect(() => {
+    bessMapImageRecapturedRef.current = false;
+    bessMapScreenshotRef.current = null;
+    setBessMapScreenshot(null);
+  }, [jobId]);
+
   // Push screenshot to Zustand for map overlay usage
   useEffect(() => {
     if (activeScreenshotUrl && activeSectionKey) {
@@ -160,6 +204,180 @@ function ChunkedReportViewInner({
     screenshots: storeScreenshots,
     selectedParcelNumber,
   });
+
+  // Job screenshots for BESS are often empty while the interactive map has lines.
+  // Re-capture once from the same category-limited features used by tables/map.
+  useEffect(() => {
+    if (bessMapScreenshotRef.current) return;
+    if (!aoiFeatures?.length) return;
+
+    const electricalData =
+      allSections.electrical?.section?.data ??
+      (allSections.electrical?.section as { data?: Record<string, unknown> } | undefined)?.data;
+    const bessFc = (electricalData as { bess_distribution_1mi?: unknown } | null | undefined)
+      ?.bess_distribution_1mi;
+    if (!bessFc) return;
+
+    const allFeatures = allBessDistributionFeatures(bessFc as any).filter(
+      (f) => f?.properties != null,
+    );
+    const { displayFeatures } = limitBessFeaturesForDisplay(allFeatures);
+    if (!displayFeatures.length) return;
+
+    let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const runCapture = (attempt: number) => {
+      if (cancelled) return;
+      const mapInstance = mapRef.current?.getMapInstance();
+      if (!mapInstance) {
+        if (attempt < 40) {
+          retryTimer = setTimeout(() => runCapture(attempt + 1), 250);
+        } else {
+          bessMapImageRecapturedRef.current = false;
+        }
+        return;
+      }
+      if (bessMapImageRecapturedRef.current) return;
+      bessMapImageRecapturedRef.current = true;
+
+      const sourceId = 'infra-bess-distribution-1mi';
+      const lineColor = BESS_DISTRIBUTION_LINE_COLOR;
+      const filteredFc: GeoJSON.FeatureCollection = {
+        type: 'FeatureCollection',
+        features: displayFeatures,
+      };
+
+      try {
+        clearElectricalMapLayers(mapInstance);
+        for (const layerSuffix of ['-line', '-fill', '-outline'] as const) {
+          const layerId = `${sourceId}${layerSuffix}`;
+          if (mapInstance.getLayer(layerId)) mapInstance.removeLayer(layerId);
+        }
+        if (mapInstance.getSource(sourceId)) mapInstance.removeSource(sourceId);
+
+        mapInstance.addSource(sourceId, { type: 'geojson', data: filteredFc });
+        mapInstance.addLayer({
+          id: `${sourceId}-line`,
+          type: 'line',
+          source: sourceId,
+          filter: [
+            'in',
+            ['geometry-type'],
+            ['literal', ['LineString', 'MultiLineString']],
+          ],
+          paint: { 'line-color': lineColor, 'line-width': 4.5, 'line-opacity': 1 },
+        });
+        mapInstance.addLayer({
+          id: `${sourceId}-fill`,
+          type: 'fill',
+          source: sourceId,
+          filter: [
+            'in',
+            ['geometry-type'],
+            ['literal', ['Polygon', 'MultiPolygon']],
+          ],
+          paint: { 'fill-color': lineColor, 'fill-opacity': 0.55 },
+        });
+        mapInstance.addLayer({
+          id: `${sourceId}-outline`,
+          type: 'line',
+          source: sourceId,
+          filter: [
+            'in',
+            ['geometry-type'],
+            ['literal', ['Polygon', 'MultiPolygon']],
+          ],
+          paint: { 'line-color': lineColor, 'line-width': 2, 'line-opacity': 0.9 },
+        });
+
+        const circleSourceId = 'bess-distribution-circle-1mi';
+        const circleLayerId = `${circleSourceId}-line`;
+        if (mapInstance.getLayer(circleLayerId)) mapInstance.removeLayer(circleLayerId);
+        if (mapInstance.getSource(circleSourceId)) {
+          mapInstance.removeSource(circleSourceId);
+        }
+        mapInstance.addSource(circleSourceId, {
+          type: 'geojson',
+          data: oneMileAoiBufferCollection(aoiFeatures),
+        });
+        mapInstance.addLayer({
+          id: circleLayerId,
+          type: 'line',
+          source: circleSourceId,
+          paint: {
+            'line-color': '#FFD700',
+            'line-width': 2.5,
+            'line-opacity': 0.8,
+            'line-dasharray': [5, 5],
+          },
+        });
+
+        const bounds = new mapboxgl.LngLatBounds();
+        const bufferFeature = turf.buffer(
+          turf.centroid(turf.featureCollection(aoiFeatures as any)),
+          1,
+          { units: 'miles' },
+        );
+        if (bufferFeature?.geometry?.type === 'Polygon') {
+          bufferFeature.geometry.coordinates[0].forEach((coord: number[]) => {
+            bounds.extend([coord[0], coord[1]]);
+          });
+        }
+        mapInstance.fitBounds(bounds, {
+          padding: { top: 200, bottom: 200, left: 100, right: 100 },
+          animate: false,
+        });
+
+        mapInstance.once('idle', () => {
+          if (cancelled) return;
+          void captureVerifiedBessMapScreenshot(mapInstance, aoiFeatures).then((dataUrl) => {
+            if (cancelled) return;
+            if (!dataUrl) {
+              bessMapImageRecapturedRef.current = false;
+              return;
+            }
+            bessMapScreenshotRef.current = dataUrl;
+            setBessMapScreenshot(dataUrl);
+            updateSectionScreenshot(BESS_DISTRIBUTION_TAB_ID, dataUrl);
+            console.info(
+              '[ChunkedReportView] Recaptured BESS Distribution Lines Map',
+              { featureCount: displayFeatures.length },
+            );
+          });
+        });
+      } catch (err) {
+        console.error('[ChunkedReportView] Failed to recapture BESS map image', err);
+        bessMapImageRecapturedRef.current = false;
+      }
+    };
+
+    const existingUrl = bessScreenshotForUnifiedTab(allSections.electrical?.screenshots ?? {});
+    if (existingUrl) {
+      void isAcceptableBessMapScreenshot(existingUrl).then((acceptable) => {
+        if (cancelled) return;
+        if (acceptable) {
+          bessMapScreenshotRef.current = existingUrl;
+          setBessMapScreenshot(existingUrl);
+          bessMapImageRecapturedRef.current = true;
+          return;
+        }
+        runCapture(0);
+      });
+    } else {
+      runCapture(0);
+    }
+
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      // A section reload can cancel the wait before the lines are painted.
+      // Allow the next effect run to capture again unless the image was saved.
+      if (!bessMapScreenshotRef.current) {
+        bessMapImageRecapturedRef.current = false;
+      }
+    };
+  }, [allSections, aoiFeatures, updateSectionScreenshot]);
 
   // Map component (memoized)
   const mapComponent = useMemo(
@@ -335,7 +553,7 @@ function ChunkedReportViewInner({
                 locationName={locationName}
                 auxiliaryData={auxiliaryData}
                 mountedSectionKeys={mountedSectionKeys}
-                allSections={allSections}
+                allSections={allSectionsWithOverrides}
                 sectionIdMap={sectionIdMap}
                 activeSectionKey={activeSectionKey}
               />

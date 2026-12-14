@@ -298,11 +298,11 @@ const ORANGE_AND_ROCKLAND_LABEL_OVERRIDE: BessLabelOverride = {
   rename: {
     Flicker: 'Flicker (MW)',
     'Voltage Kv': 'Circuit Voltage (kV)',
-    'Over Voltage Kv': 'Primary Over-Voltage (MW)',
-    'Charged Voltage Deviation': 'Primary Voltage Deviation (MW)',
-    'Discharged Voltage Deviation': 'Primary Voltage Deviation (MW)',
-    'Charged Regulator Deviation': 'Regulator Deviation (MW)',
-    'Discharged Regulator Deviation': 'Regulator Deviation (MW)',
+    'Over Voltage Kv': 'Over Voltage (kV)',
+    'Charged Voltage Deviation': 'Charged Voltage Deviation (MW)',
+    'Discharged Voltage Deviation': 'Discharged Voltage Deviation (MW)',
+    'Charged Regulator Deviation': 'Charged Regulator Deviation (MW)',
+    'Discharged Regulator Deviation': 'Discharged Regulator Deviation (MW)',
   },
   hide: [],
 };

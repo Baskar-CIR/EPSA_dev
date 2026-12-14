@@ -59,6 +59,274 @@ def _limit_electrical_distribution_features(
     return sorted_feats[:limit]
 
 
+# Mirrors frontend bessDistributionDisplayLimit.ts (BESS report map overlays only).
+_BESS_HOSTING_CAPACITY_FIELDS = (
+    "feeder_maximum_hosting_capacity_mw",
+    "feeder_minimum_hosting_capacity_mw",
+    "primary_hosting_capacity_mw",
+    "feeder_queued_dg_mw",
+    "substation_bank_peak_mw",
+    "substation_bank_queued_dg_mw",
+    "substation_bank_total_dg_mw",
+    "hosting_capacity_kw",
+    "hosting_capacity_mw",
+    "flicker",
+    "over_voltage_kv",
+    "charged_voltage_deviation",
+    "discharged_voltage_deviation",
+    "charged_regulator_deviation",
+    "discharged_regulator_deviation",
+    "maximum_energy_storage_charging_capacity_mw",
+    "minimum_energy_storage_charging_capacity_mw",
+    "maximum_energy_storage_discharging_capacity_mw",
+    "minimum_energy_storage_discharging_capacity_mw",
+    "thermal_capacity_mw",
+    "discharged_thermal_capacity_mw",
+    "distribution_feeder_rating_mw",
+    "substation_bank_rating_mva",
+    "substation_peak_load_mw",
+    "total_firm_capacity_mw",
+    "feeder_queue_capacity",
+    "feeder_rating",
+)
+_BESS_VOLTAGE_FIELDS = (
+    "feeder_voltage_kv",
+    "primary_voltage_kv",
+    "voltage_kv",
+    "circuit_voltage_kv",
+    "local_voltage_kv",
+)
+_BESS_ATTRIBUTE_SCORE_FIELDS = (
+    "distance_from_edge",
+    "owner_name",
+    "category",
+    "sub_category",
+    "distance_to_substation",
+    "feeder_circuit_designation_file",
+    "feeder_maximum_hosting_capacity_mw",
+    "feeder_minimum_hosting_capacity_mw",
+    "feeder_queued_dg_mw",
+    "feeder_voltage_kv",
+    "gridforce_feeder_url",
+    "nyiso_load_zone",
+    "nyiso_transmission_subzone",
+    "operating_company",
+    "phases",
+    "primary_hosting_capacity_mw",
+    "primary_voltage_kv",
+    "substation_bank_name",
+    "substation_bank_peak_mw",
+    "substation_bank_queued_dg_mw",
+    "substation_bank_total_dg_mw",
+    "transmission_node",
+    "notes",
+    "feeder1",
+    "voltage_kv",
+    "circuit_voltage_kv",
+    "local_voltage_kv",
+    "hosting_capacity_kw",
+    "hosting_capacity_mw",
+    "flicker",
+    "over_voltage_kv",
+    "charged_anti_islanding",
+    "discharged_anti_islanding",
+    "charged_voltage_deviation",
+    "discharged_voltage_deviation",
+    "charged_regulator_deviation",
+    "discharged_regulator_deviation",
+    "maximum_energy_storage_charging_capacity_mw",
+    "minimum_energy_storage_charging_capacity_mw",
+    "maximum_energy_storage_discharging_capacity_mw",
+    "minimum_energy_storage_discharging_capacity_mw",
+    "thermal_capacity_mw",
+    "discharged_thermal_capacity_mw",
+    "distribution_feeder_rating_mw",
+    "substation_bank_rating_mva",
+    "substation_peak_load_mw",
+    "total_firm_capacity_mw",
+    "construction_type",
+    "circuit_id",
+    "system_link",
+    "substation_name",
+    "feeder_queue_capacity",
+    "buffer_distance",
+    "section_id",
+    "feeder_rating",
+)
+
+
+def _is_meaningful_bess_value(value: Any) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return True
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if isinstance(value, float) and math.isnan(value):
+            return False
+        return value != 0 and value != -999999
+    text = str(value).strip()
+    if text in ("", "-", "null", "undefined", "0", "0.0", "0.00"):
+        return False
+    try:
+        as_num = float(text)
+        if as_num == 0:
+            return False
+    except (TypeError, ValueError):
+        pass
+    return True
+
+
+def _flatten_bess_props(props: Dict[str, Any]) -> Dict[str, Any]:
+    """Merge nested plain objects / stringified raw so utility keys are visible."""
+    out: Dict[str, Any] = dict(props)
+
+    def _merge(obj: Dict[str, Any]) -> None:
+        for key, value in obj.items():
+            if isinstance(value, dict):
+                for nested_key, nested_value in value.items():
+                    if isinstance(nested_value, (dict, list)):
+                        continue
+                    out.setdefault(nested_key, nested_value)
+                continue
+            out.setdefault(key, value)
+
+    raw = props.get("raw")
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                _merge(parsed)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            pass
+    elif isinstance(raw, dict):
+        _merge(raw)
+
+    for key, value in props.items():
+        if key == "raw" or not isinstance(value, dict):
+            continue
+        for nested_key, nested_value in value.items():
+            if isinstance(nested_value, (dict, list)):
+                continue
+            out.setdefault(nested_key, nested_value)
+    return out
+
+
+def _lookup_bess_prop(props: Dict[str, Any], key: str) -> Any:
+    if key in props:
+        return props[key]
+    lower = key.lower()
+    for existing in props.keys():
+        if str(existing).lower() == lower:
+            return props[existing]
+    return None
+
+
+def _has_meaningful_bess_field(props: Dict[str, Any], keys: Tuple[str, ...]) -> bool:
+    return any(_is_meaningful_bess_value(_lookup_bess_prop(props, key)) for key in keys)
+
+
+_BESS_REPORT_COLUMN_SKIP_KEYS = {
+    "raw",
+    "geom",
+    "geometry",
+    "the_geom",
+    "bbox",
+    "id",
+    "objectid",
+    "object_id",
+    "shape_length",
+    "shape_leng",
+    "selected",
+    "visible",
+    "fillcolor",
+    "fillopacity",
+    "strokecolor",
+    "strokewidth",
+    "strokeopacity",
+    "color",
+    "isbuffer",
+    "bounds",
+    "geom_type",
+    "has_geojson",
+}
+
+
+def _count_bess_meaningful_attributes(props: Dict[str, Any]) -> int:
+    """Count meaningful attributes for richness ranking (all owner schemas)."""
+    counted: set = set()
+    count = 0
+    for key in _BESS_ATTRIBUTE_SCORE_FIELDS:
+        if _is_meaningful_bess_value(_lookup_bess_prop(props, key)):
+            counted.add(str(key).lower())
+            count += 1
+    for key, value in props.items():
+        low = str(key).lower()
+        if low in _BESS_REPORT_COLUMN_SKIP_KEYS or low in counted:
+            continue
+        if isinstance(value, (dict, list)):
+            continue
+        if _is_meaningful_bess_value(value):
+            counted.add(low)
+            count += 1
+    return count
+
+
+def _bess_category_bucket(props: Dict[str, Any]) -> str:
+    direct = props.get("category") or props.get("Category") or props.get("CATEGORY")
+    if direct:
+        low = str(direct).lower()
+        if "discharg" in low:
+            return "discharging"
+        if "charg" in low:
+            return "charging"
+    sub = str(props.get("sub_category") or "").lower()
+    if "discharg" in sub:
+        return "discharging"
+    if "charg" in sub:
+        return "charging"
+    return "other"
+
+
+def _limit_bess_distribution_features(
+    features: List[Dict[str, Any]],
+    limit: int = ELECTRICAL_DISTRIBUTION_DISPLAY_LIMIT,
+) -> List[Dict[str, Any]]:
+    """
+    BESS-only overlay selection (category-wise, all owner_name values):
+    up to `limit` charging + `limit` discharging + `limit` other.
+    Rank by filled whitelist attributes, then nearest.
+    Hosting + voltage keys boost richness when present but are not a hard gate
+    (Central Hudson and other utilities without those keys still appear).
+    """
+    buckets: Dict[str, List[Tuple[Dict[str, Any], Dict[str, Any]]]] = {
+        "charging": [],
+        "discharging": [],
+        "other": [],
+    }
+    for feat in features:
+        if not isinstance(feat, dict):
+            continue
+        raw_props = feat.get("properties") or {}
+        if not isinstance(raw_props, dict):
+            continue
+        props = _flatten_bess_props(raw_props)
+        if _count_bess_meaningful_attributes(props) <= 0:
+            continue
+        buckets[_bess_category_bucket(props)].append((feat, props))
+
+    selected: List[Dict[str, Any]] = []
+    for bucket in ("charging", "discharging", "other"):
+        ordered = sorted(
+            buckets[bucket],
+            key=lambda item: (
+                -_count_bess_meaningful_attributes(item[1]),
+                _distance_from_edge_from_props(item[1]),
+            ),
+        )
+        selected.extend(feat for feat, _ in ordered[:limit])
+    return selected
+
+
 # AOI (Project Area) color - matches frontend
 AOI_COLOR = "#FF8C00"
 AOI_FILL_OPACITY = 0.0
@@ -1920,20 +2188,22 @@ def build_map_config(
     ):
         overlay = _extract_generic_overlay(section_id, data, tab_id)
         if overlay and overlay.get("features"):
+            # Keep selected BESS features clearly visible in the static report image
+            # (same purple as interactive map; higher weight so they survive screenshot compression).
             line_color = "#7C3AED"
             layers.append({
                 "data": overlay,
-                "line": {"line-color": line_color, "line-width": 3, "line-opacity": 1},
+                "line": {"line-color": line_color, "line-width": 4.5, "line-opacity": 1},
                 "filter": ["match", ["geometry-type"], ["LineString", "MultiLineString"], True, False],
             })
             layers.append({
                 "data": overlay,
-                "paint": {"fill-color": line_color, "fill-opacity": 0.28},
+                "paint": {"fill-color": line_color, "fill-opacity": 0.55},
                 "filter": ["match", ["geometry-type"], ["Polygon", "MultiPolygon"], True, False],
             })
             layers.append({
                 "data": overlay,
-                "line": {"line-color": line_color, "line-width": 0.8, "line-opacity": 0.45},
+                "line": {"line-color": line_color, "line-width": 2, "line-opacity": 0.9},
                 "filter": ["match", ["geometry-type"], ["Polygon", "MultiPolygon"], True, False],
             })
     elif section_id == "electrical" and tab_id == "transmission":
@@ -2686,7 +2956,7 @@ def _extract_generic_overlay(
                     ]
                 return {
                     "type": "FeatureCollection",
-                    "features": _limit_electrical_distribution_features(features),
+                    "features": _limit_bess_distribution_features(features),
                 }
         key_map = {
             "service-territory": "service_territories",

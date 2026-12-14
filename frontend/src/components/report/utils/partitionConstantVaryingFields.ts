@@ -79,7 +79,7 @@ function distanceSortKey(row: Record<string, unknown>): number {
 }
 
 /**
- * @param rows - Display rows already limited (e.g. nearest 100).
+ * @param rows - Display rows already limited (e.g. BESS attribute-rich 100).
  * @param candidateKeys - Ordered keys to consider (whitelist / sticky order).
  */
 export function partitionConstantVsVaryingFields(

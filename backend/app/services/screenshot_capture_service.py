@@ -967,7 +967,54 @@ async def _capture_one_with_page(
     if config.get("sectionId") == "hurricanes":
         return await _capture_hurricane_with_page(page, config, section_label)
     await _apply_config_on_page(page, config, section_label)
+    if "distribution-bess" in section_label:
+        rendered = await _wait_for_bess_overlay(page, section_label)
+        if not rendered:
+            logger.warning(
+                "[SS capture] BESS overlay was not painted for %s; recapturing once",
+                section_label,
+            )
+            await _apply_config_on_page(page, config, section_label)
+            await _wait_for_bess_overlay(page, section_label)
     return await _screenshot_page(page, section_label)
+
+
+async def _wait_for_bess_overlay(page, section_label: str, timeout_ms: int = 12000) -> bool:
+    """Wait until BESS line overlays are painted before the still image is taken."""
+    try:
+        await page.wait_for_function(
+            """() => {
+              const map = window.mainMap;
+              try {
+                if (!map || !map.loaded()) return false;
+                const layers = ((map.getStyle() || {}).layers || [])
+                  .filter((layer) => layer.id.indexOf('overlay-') === 0 && layer.id.indexOf('-line') !== -1)
+                  .filter((layer) => {
+                    try {
+                      const color = map.getPaintProperty(layer.id, 'line-color');
+                      return typeof color === 'string' && color.replace(/\\s/g, '').toLowerCase() === '#7c3aed';
+                    } catch (e) {
+                      return false;
+                    }
+                  })
+                  .map((layer) => layer.id);
+                if (!layers.length) return false;
+                return map.queryRenderedFeatures({ layers }).length > 0;
+              } catch (e) {
+                return false;
+              }
+            }""",
+            timeout=timeout_ms,
+            polling=200,
+        )
+        return True
+    except Exception as exc:
+        logger.warning(
+            "[SS capture] BESS overlay wait failed for %s: %s",
+            section_label,
+            exc,
+        )
+        return False
 
 
 async def _screenshot_page(page, section_label: str) -> Optional[bytes]:

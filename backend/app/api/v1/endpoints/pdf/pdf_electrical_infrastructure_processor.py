@@ -27,6 +27,25 @@ except ImportError:
     from pdf_constants import TARGET_WIDTH, TARGET_HEIGHT
 
 try:
+    from .bess_pdf_blue_columns import (
+        BESS_PDF_MAX_SEGMENT_COLUMNS,
+        is_bess_pdf_excluded_display_field,
+        plan_bess_pdf_category_local_properties,
+        plan_bess_pdf_segment_column_keys,
+        plan_bess_pdf_shared_properties,
+    )
+    from .bess_mandatory_fields import is_bess_hidden_display_field
+except ImportError:
+    from bess_pdf_blue_columns import (  # type: ignore
+        BESS_PDF_MAX_SEGMENT_COLUMNS,
+        is_bess_pdf_excluded_display_field,
+        plan_bess_pdf_category_local_properties,
+        plan_bess_pdf_segment_column_keys,
+        plan_bess_pdf_shared_properties,
+    )
+    from bess_mandatory_fields import is_bess_hidden_display_field  # type: ignore
+
+try:
     from app.services.project_types import has_project_type, project_types
 except ImportError:
     def project_types(primary, components=None):  # type: ignore
@@ -52,18 +71,19 @@ DISTRIBUTION_STICKY_FIELDS = (
     "feeder_name",
     "owner_name",
 )
-# BESS charging/discharging PDF tables: only these identity cols are sticky.
+# BESS charging/discharging PDF tables: identity cols only. Distance From Edge is hidden.
 BESS_DISTRIBUTION_STICKY_FIELDS = (
-    "distance_from_edge",
     "owner_name",
     "category",
+    "sub_category",
 )
-# Curated BESS body attributes (whitelist). All other raw keys are omitted from PDF tables.
+# Preferred BESS body attribute order. Extra keys on features (any owner) are appended.
 BESS_DISTRIBUTION_REPORT_FIELDS = (
     "category",
     "sub_category",
     "distance_to_substation",
     "feeder_circuit_designation_file",
+    "feeder_id",
     "feeder_maximum_hosting_capacity_mw",
     "feeder_minimum_hosting_capacity_mw",
     "feeder_queued_dg_mw",
@@ -82,8 +102,126 @@ BESS_DISTRIBUTION_REPORT_FIELDS = (
     "transmission_node",
     "notes",
     "feeder1",
+    # Orange & Rockland / generic / ComEd
+    "voltage_kv",
+    "circuit_voltage_kv",
+    "local_voltage_kv",
+    "hosting_capacity_kw",
+    "hosting_capacity_mw",
+    "flicker",
+    "over_voltage_kv",
+    "charged_anti_islanding",
+    "discharged_anti_islanding",
+    "charged_voltage_deviation",
+    "discharged_voltage_deviation",
+    "charged_regulator_deviation",
+    "discharged_regulator_deviation",
+    "maximum_energy_storage_charging_capacity_mw",
+    "minimum_energy_storage_charging_capacity_mw",
+    "maximum_energy_storage_discharging_capacity_mw",
+    "minimum_energy_storage_discharging_capacity_mw",
+    "thermal_capacity_mw",
+    "discharged_thermal_capacity_mw",
+    "distribution_feeder_rating_mw",
+    "substation_bank_rating_mva",
+    "substation_peak_load_mw",
+    "total_firm_capacity_mw",
+    "construction_type",
+    "circuit_id",
+    "system_link",
+    "substation_name",
+    "feeder_queue_capacity",
+    "buffer_distance",
+    "section_id",
+    "feeder_rating",
+    "base_voltage_kvll",
+    "hca_refresh_date",
+    "dg_conque_refresh_date",
+    "transmission_node_ptid",
+    "regulator_deviation_mw",
+    "primary_over_voltage_mw",
+    "primary_under_voltage_mw",
+    "primary_over_deviation_mw",
+    "minimum_hosting_capacity_mw",
+    "maximum_charging_hosting_capacity_mw",
+    "minimum_charging_hosting_capacity_mw",
+    "substation_3v0_upgrade_status",
+    "substation_bank_peak_2022_mw",
+    "substation_bank_installed_dg_mw",
+    "substation_bank_thermal_capacity_mva",
+    "thermal_charging_from_load_mw",
+    "thermal_discharging_from_load_mw",
+    "unintentional_islanding_constraint_mw",
+    "dg_installed_since_last_hca_refresh_mw",
+    "queued_distributed_energy_resources_capacity_mw",
+    "installed_distributed_energy_resources_capacity_mw",
+    "mw_change_unrestricted_peak_vs_scheduled_charging_peak",
 )
 BESS_DISTRIBUTION_REPORT_FIELD_SET = set(BESS_DISTRIBUTION_REPORT_FIELDS)
+BESS_REPORT_COLUMN_SKIP_KEYS = {
+    "raw",
+    "geom",
+    "geometry",
+    "the_geom",
+    "bbox",
+    "id",
+    "objectid",
+    "object_id",
+    "shape_length",
+    "shape_leng",
+    "selected",
+    "visible",
+    "fillcolor",
+    "fillopacity",
+    "strokecolor",
+    "strokewidth",
+    "strokeopacity",
+    "color",
+    "isbuffer",
+    "bounds",
+    "geom_type",
+    "has_geojson",
+}
+# Capacity-style keys that boost richness when present (not a hard PDF gate).
+BESS_HOSTING_CAPACITY_FIELDS = (
+    "feeder_maximum_hosting_capacity_mw",
+    "feeder_minimum_hosting_capacity_mw",
+    "primary_hosting_capacity_mw",
+    "feeder_queued_dg_mw",
+    "substation_bank_peak_mw",
+    "substation_bank_queued_dg_mw",
+    "substation_bank_total_dg_mw",
+    "hosting_capacity_kw",
+    "hosting_capacity_mw",
+    "flicker",
+    "over_voltage_kv",
+    "charged_voltage_deviation",
+    "discharged_voltage_deviation",
+    "charged_regulator_deviation",
+    "discharged_regulator_deviation",
+    "maximum_energy_storage_charging_capacity_mw",
+    "minimum_energy_storage_charging_capacity_mw",
+    "maximum_energy_storage_discharging_capacity_mw",
+    "minimum_energy_storage_discharging_capacity_mw",
+    "thermal_capacity_mw",
+    "discharged_thermal_capacity_mw",
+    "distribution_feeder_rating_mw",
+    "substation_bank_rating_mva",
+    "substation_peak_load_mw",
+    "total_firm_capacity_mw",
+    "feeder_queue_capacity",
+    "feeder_rating",
+)
+BESS_VOLTAGE_FIELDS = (
+    "feeder_voltage_kv",
+    "primary_voltage_kv",
+    "voltage_kv",
+    "circuit_voltage_kv",
+    "local_voltage_kv",
+)
+BESS_ATTRIBUTE_SCORE_FIELDS = tuple(
+    dict.fromkeys([*BESS_DISTRIBUTION_STICKY_FIELDS, *BESS_DISTRIBUTION_REPORT_FIELDS])
+)
 # Long URL columns get extra width in PDF tables; other columns keep relative weight 1.0.
 DISTRIBUTION_WIDE_FIELD_WEIGHTS = {
     "gridforce_feeder_url": 3.0,
@@ -415,8 +553,12 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
 
         by_signature: Dict[str, Dict[str, Any]] = {}
         for line in lines:
-            row = line_to_dict(line)
-            parts = [f"{key}={self._normalize_field_compare_value(row.get(key))}" for key in varying_keys]
+            raw_row = line_to_dict(line)
+            row = self._flatten_bess_row(raw_row) if isinstance(raw_row, dict) else {}
+            parts = [
+                f"{key}={self._normalize_field_compare_value(self._lookup_bess_row_value(row, key))}"
+                for key in varying_keys
+            ]
             signature = "|".join(parts)
             try:
                 dist = float(row.get("distance_from_edge"))
@@ -425,7 +567,7 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
 
             existing = by_signature.get(signature)
             if existing is None:
-                values = {key: row.get(key) for key in varying_keys}
+                values = {key: self._lookup_bess_row_value(row, key) for key in varying_keys}
                 values["segment_count"] = 1
                 values["_sort_distance"] = dist
                 by_signature[signature] = values
@@ -434,7 +576,7 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
                 if dist < float(existing.get("_sort_distance", float("inf"))):
                     existing["_sort_distance"] = dist
                     for key in varying_keys:
-                        existing[key] = row.get(key)
+                        existing[key] = self._lookup_bess_row_value(row, key)
 
         unique_rows = list(by_signature.values())
         unique_rows.sort(
@@ -456,7 +598,7 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
         """
         Split attributes for BESS PDF tables using meaningful values only:
         - 0 meaningful → omit
-        - 1 meaningful unique → Attribute / Value summary
+        - 1 meaningful unique → Infrastructure parameter / Reported value summary
         - 2+ meaningful unique → segment table columns
         """
         if not candidate_keys:
@@ -470,7 +612,9 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
         for key in candidate_keys:
             unique: Dict[str, Any] = {}
             for line in lines:
-                raw = line_to_dict(line).get(key)
+                raw_row = line_to_dict(line)
+                flat = self._flatten_bess_row(raw_row) if isinstance(raw_row, dict) else {}
+                raw = self._lookup_bess_row_value(flat, key)
                 norm = self._normalize_field_compare_value(raw)
                 if norm == "":
                     continue
@@ -492,22 +636,32 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
         constant_fields: List[Tuple[str, Any]],
         format_field_value,
         format_header_name: Callable[[str], str],
+        heading: Optional[str] = "Properties",
+        intro: Optional[str] = None,
     ) -> None:
-        """Two-column Attribute / Value table for fields identical across displayed segments."""
+        """Two-column Infrastructure parameter / Reported value table for shared fields."""
         if not constant_fields:
             return
 
-        dist_content.append(
-            Paragraph("<b>Properties</b>", ParagraphStyle(name="BessCommonAttrsHead", fontSize=10))
-        )
-        dist_content.append(Spacer(1, 0.06 * inch))
+        if heading:
+            dist_content.append(
+                Paragraph(f"<b>{heading}</b>", ParagraphStyle(name="BessCommonAttrsHead", fontSize=10))
+            )
+            dist_content.append(Spacer(1, 0.04 * inch))
+        if intro:
+            dist_content.append(
+                Paragraph(intro, ParagraphStyle(name="BessCommonAttrsIntro", fontSize=9, alignment=TA_LEFT))
+            )
+            dist_content.append(Spacer(1, 0.06 * inch))
+        elif heading:
+            dist_content.append(Spacer(1, 0.02 * inch))
 
         available_width = letter[0] - 2.25 * inch
         col_widths = [available_width * 0.38, available_width * 0.62]
         table_data: List[list] = [
             [
-                Paragraph("<b>Attribute</b>", self.header_style),
-                Paragraph("<b>Value</b>", self.header_style),
+                Paragraph("<b>Infrastructure parameter</b>", self.header_style),
+                Paragraph("<b>Reported value</b>", self.header_style),
             ]
         ]
         for key, value in constant_fields:
@@ -539,11 +693,330 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
         dist_content.append(Spacer(1, 0.12 * inch))
 
     def _table_display_lines(self, lines: list, line_to_dict) -> Tuple[list, int]:
-        """Nearest-N rows for PDF tables; full in-buffer count returned separately."""
+        """Nearest-N rows for solar PDF tables; full in-buffer count returned separately."""
         ordered = sorted(lines, key=lambda line: self._line_distance_sort_key(line_to_dict(line)))
         total = len(ordered)
         limit = ELECTRICAL_DISTRIBUTION_TABLE_ROW_LIMIT
         return ordered[:limit], total
+
+    @staticmethod
+    def _flatten_bess_row(row: dict) -> dict:
+        """Merge nested plain objects / stringified raw for cross-utility key lookup."""
+        out = dict(row)
+
+        def _merge(obj: dict) -> None:
+            for key, value in obj.items():
+                if isinstance(value, dict):
+                    for nested_key, nested_value in value.items():
+                        if isinstance(nested_value, (dict, list)):
+                            continue
+                        out.setdefault(nested_key, nested_value)
+                    continue
+                out.setdefault(key, value)
+
+        raw = row.get("raw")
+        if isinstance(raw, str) and raw.strip():
+            try:
+                import json as _json
+                parsed = _json.loads(raw)
+                if isinstance(parsed, dict):
+                    _merge(parsed)
+            except Exception:
+                pass
+        elif isinstance(raw, dict):
+            _merge(raw)
+
+        for key, value in row.items():
+            if key == "raw" or not isinstance(value, dict):
+                continue
+            for nested_key, nested_value in value.items():
+                if isinstance(nested_value, (dict, list)):
+                    continue
+                out.setdefault(nested_key, nested_value)
+        return out
+
+    @staticmethod
+    def _lookup_bess_row_value(row: dict, key: str) -> Any:
+        if key in row:
+            return row[key]
+        lower = key.lower()
+        for existing in row.keys():
+            if str(existing).lower() == lower:
+                return row[existing]
+        return None
+
+    def _has_meaningful_bess_field(self, row: dict, keys: Tuple[str, ...]) -> bool:
+        return any(
+            self._normalize_field_compare_value(self._lookup_bess_row_value(row, key)) != ""
+            for key in keys
+        )
+
+    def _count_bess_meaningful_attributes(self, row: dict) -> int:
+        """Count meaningful attributes for richness ranking (all owner schemas)."""
+        counted: set = set()
+        count = 0
+        for key in BESS_ATTRIBUTE_SCORE_FIELDS:
+            if self._normalize_field_compare_value(self._lookup_bess_row_value(row, key)) != "":
+                counted.add(str(key).lower())
+                count += 1
+        for key, value in row.items():
+            low = str(key).lower()
+            if low in BESS_REPORT_COLUMN_SKIP_KEYS or low in counted:
+                continue
+            if isinstance(value, (dict, list)):
+                continue
+            if self._normalize_field_compare_value(value) != "":
+                counted.add(low)
+                count += 1
+        return count
+
+    @staticmethod
+    def _bess_category_bucket(row: dict) -> str:
+        direct = row.get("category") or row.get("Category") or row.get("CATEGORY")
+        if direct:
+            low = str(direct).lower()
+            if "discharg" in low:
+                return "discharging"
+            if "charg" in low:
+                return "charging"
+        sub = str(row.get("sub_category") or "").lower()
+        if "discharg" in sub:
+            return "discharging"
+        if "charg" in sub:
+            return "charging"
+        return "other"
+
+    def _bess_category_buffer_counts(self, lines: list, line_to_dict) -> Dict[str, int]:
+        counts = {"charging": 0, "discharging": 0, "other": 0}
+        for line in lines:
+            row = line_to_dict(line)
+            if not isinstance(row, dict):
+                continue
+            flat = self._flatten_bess_row(row)
+            counts[self._bess_category_bucket(flat)] += 1
+        return counts
+
+    @staticmethod
+    def _bess_distribution_summary_paragraph(
+        total: int,
+        charging: int,
+        discharging: int,
+        other: int = 0,
+    ) -> str:
+        """Opening narrative for BESS distribution PDF subsection (counts from 1-mile buffer)."""
+        intro = (
+            "This section evaluates the distribution network infrastructure within a 1-mile radius "
+            "of the proposed BESS project site to identify network segments associated with battery "
+            "charging and discharging activities. "
+        )
+        closing = (
+            " This analysis provides an overview of the nearby distribution network and supports "
+            "the preliminary assessment of grid connectivity, infrastructure availability, and "
+            "potential interconnection opportunities for the proposed BESS project."
+        )
+        if total <= 0:
+            return (
+                intro
+                + "No distribution network segments were identified within the 1-mile study area."
+                + closing
+            )
+
+        def seg_word(n: int) -> str:
+            return "segment" if n == 1 else "segments"
+
+        middle = (
+            f"A total of <b>{total:,}</b> distribution network {seg_word(total)} were identified, "
+            f"comprising <b>{charging:,}</b> charging {seg_word(charging)} and "
+            f"<b>{discharging:,}</b> discharging {seg_word(discharging)}"
+        )
+        if other > 0:
+            middle += f", and <b>{other:,}</b> other {seg_word(other)}"
+        middle += "."
+        return intro + middle + closing
+
+    def _lines_for_bess_category(
+        self,
+        lines: list,
+        line_to_dict,
+        bucket: str,
+    ) -> List[Any]:
+        selected: List[Any] = []
+        for line in lines:
+            row = line_to_dict(line)
+            if not isinstance(row, dict):
+                continue
+            flat = self._flatten_bess_row(row)
+            if self._bess_category_bucket(flat) == bucket:
+                selected.append(line)
+        return selected
+
+    def _bess_field_validity_maps(
+        self,
+        lines: list,
+        line_to_dict,
+        is_valid_value,
+        excluded_fields: set,
+    ) -> Tuple[Dict[str, bool], List[dict]]:
+        field_validity: Dict[str, bool] = {}
+        display_rows: List[dict] = []
+        for line in lines:
+            line_dict = line_to_dict(line)
+            flat = self._flatten_bess_row(line_dict) if isinstance(line_dict, dict) else {}
+            display_rows.append(flat)
+            for key, value in flat.items():
+                if str(key).lower() in excluded_fields or is_bess_hidden_display_field(str(key)):
+                    continue
+                if is_bess_pdf_excluded_display_field(str(key)):
+                    continue
+                if is_valid_value(value):
+                    field_validity[key] = True
+        return field_validity, display_rows
+
+    def _append_bess_pdf_category_block(
+        self,
+        dist_content: List[Flowable],
+        bucket: str,
+        bucket_title: str,
+        category_lines: list,
+        buffer_count: int,
+        line_to_dict,
+        is_valid_value,
+        format_field_value,
+        excluded_fields: set,
+        shared_property_keys: List[str],
+        table_key: str,
+        table_title: str,
+    ) -> None:
+        if not category_lines:
+            return
+
+        field_validity, display_rows = self._bess_field_validity_maps(
+            category_lines,
+            line_to_dict,
+            is_valid_value,
+            excluded_fields,
+        )
+        local_constants = plan_bess_pdf_category_local_properties(
+            category_lines,
+            line_to_dict,
+            field_validity.keys(),
+            display_rows,
+            self._partition_constant_vs_varying_fields,
+            shared_property_keys,
+        )
+        segment_keys = plan_bess_pdf_segment_column_keys(
+            category_lines,
+            line_to_dict,
+            field_validity.keys(),
+            display_rows,
+            self._partition_constant_vs_varying_fields,
+        )
+
+        shown = len(category_lines)
+        dist_content.append(
+            Paragraph(
+                f"<b>{bucket_title}</b> ({shown:,} of {buffer_count:,} in buffer)",
+                ParagraphStyle(name=f"BessPdfCatHead_{bucket}", fontSize=10),
+            )
+        )
+        dist_content.append(Spacer(1, 0.05 * inch))
+
+        if local_constants and segment_keys:
+            self._append_bess_common_attributes_table(
+                dist_content,
+                local_constants,
+                format_field_value,
+                self._format_bess_attribute_label,
+                heading=None,
+            )
+
+        if segment_keys:
+            unique_rows = self._dedupe_unique_segment_attribute_rows(
+                category_lines,
+                line_to_dict,
+                segment_keys,
+            )
+
+            def format_unique_header(name: str) -> str:
+                return self._format_bess_attribute_label(name)
+
+            def format_unique_value(value):
+                if isinstance(value, bool):
+                    return format_field_value(value)
+                if isinstance(value, int):
+                    return str(value)
+                if isinstance(value, float) and value == int(value) and abs(value) < 1e12:
+                    return str(int(value))
+                return format_field_value(value)
+
+            def unique_line_to_dict(line):
+                return line if isinstance(line, dict) else line_to_dict(line)
+
+            cat_table_key = f"{table_key}_{bucket}"
+            cat_table_title = f"{table_title} — {bucket_title}"
+            self._append_distribution_feature_table(
+                dist_content,
+                unique_rows,
+                segment_keys[:BESS_PDF_MAX_SEGMENT_COLUMNS],
+                unique_line_to_dict,
+                is_valid_value,
+                format_unique_value,
+                cat_table_key,
+                cat_table_title,
+                sticky_fields=(),
+                preferred_field_order=tuple(segment_keys[:BESS_PDF_MAX_SEGMENT_COLUMNS]),
+                format_header_name=format_unique_header,
+            )
+        elif local_constants:
+            self._append_bess_common_attributes_table(
+                dist_content,
+                local_constants,
+                format_field_value,
+                self._format_bess_attribute_label,
+                heading=None,
+            )
+        else:
+            dist_content.append(
+                Paragraph(
+                    "<i>No displayable attributes for this category.</i>",
+                    ParagraphStyle(name=f"BessPdfCatEmpty_{bucket}", fontSize=9, alignment=TA_LEFT),
+                )
+            )
+        dist_content.append(Spacer(1, 0.12 * inch))
+
+    def _table_display_lines_bess(self, lines: list, line_to_dict) -> Tuple[list, int]:
+        """
+        BESS-only category-wise selection for every owner_name: up to N charging +
+        N discharging + N other. Rank by filled attribute count, then nearest.
+        Hosting + voltage boost richness when present but are not a hard gate.
+        """
+        total = len(lines)
+        buckets: Dict[str, List[Tuple[Any, dict]]] = {
+            "charging": [],
+            "discharging": [],
+            "other": [],
+        }
+        for line in lines:
+            row = line_to_dict(line)
+            if not isinstance(row, dict):
+                continue
+            flat = self._flatten_bess_row(row)
+            if self._count_bess_meaningful_attributes(flat) <= 0:
+                continue
+            buckets[self._bess_category_bucket(flat)].append((line, flat))
+
+        limit = ELECTRICAL_DISTRIBUTION_TABLE_ROW_LIMIT
+        selected: List[Any] = []
+        for bucket in ("charging", "discharging", "other"):
+            ordered = sorted(
+                buckets[bucket],
+                key=lambda item: (
+                    -self._count_bess_meaningful_attributes(item[1]),
+                    self._line_distance_sort_key(item[1]),
+                ),
+            )
+            selected.extend(line for line, _ in ordered[:limit])
+        return selected, total
 
     @staticmethod
     def _truncation_note_paragraph(total: int, limit: int = ELECTRICAL_DISTRIBUTION_TABLE_ROW_LIMIT) -> Optional[Paragraph]:
@@ -554,6 +1027,24 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
             f"({total:,} identified within 1 mile).</i>"
         )
         return Paragraph(text, ParagraphStyle(name="DistTableTruncNote", fontSize=9, alignment=TA_LEFT))
+
+    @staticmethod
+    def _bess_truncation_note_paragraph(
+        total: int,
+        display_count: int,
+        limit: int = ELECTRICAL_DISTRIBUTION_TABLE_ROW_LIMIT,
+    ) -> Optional[Paragraph]:
+        if total <= 0:
+            return None
+        if total <= display_count and display_count <= limit:
+            return None
+        shown = min(display_count, limit)
+        text = (
+            f"<i>Tables show up to {limit} most attribute-complete segments per category "
+            f"(charging / discharging / other) "
+            f"({total:,} identified within 1 mile; {shown:,} shown).</i>"
+        )
+        return Paragraph(text, ParagraphStyle(name="BessDistTableTruncNote", fontSize=9, alignment=TA_LEFT))
 
     @staticmethod
     def _order_distribution_field_names(field_names: List[str]) -> List[str]:
@@ -577,14 +1068,88 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
     @staticmethod
     def _format_bess_attribute_label(field_name: str) -> str:
         """Display-only: feeder_voltage_kv → Feeder Voltage (KV). Data keys unchanged."""
-        name = str(field_name)
+        overrides = {
+            "voltage_kv": "Circuit Voltage (kV)",
+            "over_voltage_kv": "Over Voltage (kV)",
+            "flicker": "Flicker (MW)",
+            "charged_voltage_deviation": "Charged Voltage Deviation (MW)",
+            "discharged_voltage_deviation": "Discharged Voltage Deviation (MW)",
+            "charged_regulator_deviation": "Charged Regulator Deviation (MW)",
+            "discharged_regulator_deviation": "Discharged Regulator Deviation (MW)",
+            "charged_anti_islanding": "Charged Anti Islanding",
+            "discharged_anti_islanding": "Discharged Anti Islanding",
+            "feeder_queue_capacity": "Feeder Queue Capacity (kW)",
+            "buffer_distance": "Buffer Distance (f)",
+            "section_id": "Section ID",
+            "feeder_rating": "Feeder Rating (MW)",
+            "feeder_id": "Feeder ID",
+            "feeder_circuit_designation_file": "Feeder ID",
+            "base_voltage_kvll": "Base Voltage (KVLL)",
+            "hca_refresh_date": "HCA Refresh Date",
+            "dg_conque_refresh_date": "Dg Conque Refresh Date",
+            "transmission_node_ptid": "Transmission Node Ptid",
+            "regulator_deviation_mw": "Regulator Deviation (MW)",
+            "primary_over_voltage_mw": "Primary Over Voltage (MW)",
+            "primary_under_voltage_mw": "Primary Under Voltage (MW)",
+            "primary_over_deviation_mw": "Primary Over Deviation (MW)",
+            "minimum_hosting_capacity_mw": "Minimum Hosting Capacity (MW)",
+            "maximum_charging_hosting_capacity_mw": "Maximum Charging Hosting Capacity (MW)",
+            "minimum_charging_hosting_capacity_mw": "Minimum Charging Hosting Capacity (MW)",
+            "substation_3v0_upgrade_status": "Substation 3v0 Upgrade Status",
+            "substation_bank_peak_2022_mw": "Substation Bank Peak 2022 (MW)",
+            "substation_bank_installed_dg_mw": "Substation Bank Installed Dg (MW)",
+            "substation_bank_thermal_capacity_mva": "Substation Bank Thermal Capacity (MVA)",
+            "thermal_charging_from_load_mw": "Thermal Charging From Load (MW)",
+            "thermal_discharging_from_load_mw": "Thermal Discharging From Load (MW)",
+            "unintentional_islanding_constraint_mw": "Unintentional Islanding Constraint (MW)",
+            "dg_installed_since_last_hca_refresh_mw": "Dg Installed Since Last Hca Refresh (MW)",
+            "queued_distributed_energy_resources_capacity_mw": (
+                "Queued Distributed Energy Resources Capacity (MW)"
+            ),
+            "installed_distributed_energy_resources_capacity_mw": (
+                "Installed Distributed Energy Resources Capacity (MW)"
+            ),
+            "mw_change_unrestricted_peak_vs_scheduled_charging_peak": (
+                "Mw Change Unrestricted Peak Vs Scheduled Charging Peak"
+            ),
+        }
+        key = str(field_name)
+        if key in overrides:
+            return overrides[key]
+        name = key.replace(" ", "_")
         unit_suffix = ""
         lower = name.lower()
-        for suffix, label in (("_mw", "(MW)"), ("_kw", "(KW)"), ("_kv", "(KV)")):
+        paren = None
+        for suffix, label in (
+            ("_(kvll)", "(KVLL)"),
+            ("(kvll)", "(KVLL)"),
+            ("_(mva)", "(MVA)"),
+            ("(mva)", "(MVA)"),
+            ("_(mw)", "(MW)"),
+            ("(mw)", "(MW)"),
+            ("_(kw)", "(KW)"),
+            ("(kw)", "(KW)"),
+            ("_(kv)", "(KV)"),
+            ("(kv)", "(KV)"),
+        ):
             if lower.endswith(suffix):
-                name = name[: -len(suffix)]
-                unit_suffix = f" {label}"
+                paren = (suffix, label)
                 break
+        if paren:
+            name = name[: -len(paren[0])].rstrip("_")
+            unit_suffix = f" {paren[1]}"
+        else:
+            for suffix, label in (
+                ("_kvll", "(KVLL)"),
+                ("_mva", "(MVA)"),
+                ("_mw", "(MW)"),
+                ("_kw", "(KW)"),
+                ("_kv", "(KV)"),
+            ):
+                if lower.endswith(suffix):
+                    name = name[: -len(suffix)]
+                    unit_suffix = f" {label}"
+                    break
         parts = [p for p in name.split("_") if p]
         title = " ".join(p[:1].upper() + p[1:].lower() for p in parts)
         return f"{title}{unit_suffix}"
@@ -857,11 +1422,6 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
         """Single BESS distribution subsection — all categories / uncategorized."""
         dist_content: List[Flowable] = []
         subsection_title = "BESS Distribution Lines within 1 Mile"
-        summary_intro = (
-            "BESS distribution lines show utility-published hosting segments and network areas "
-            "for battery energy storage within the local distribution network. "
-            "Segments may be charging, discharging, or uncategorized. "
-        )
         figure_key = "bess_distribution_lines_map"
         figure_title = "BESS Distribution Lines Map"
         table_key = "bess_distribution_lines"
@@ -905,17 +1465,15 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
         subsection_paragraph._bookmark_type = "subsection"
         dist_content.append(subsection_paragraph)
 
-        if dist_lines:
-            identified = (
-                f"Analysis identified <b>{len(dist_lines)}</b> BESS distribution "
-                f"segment{'s' if len(dist_lines) != 1 else ''} within 1 mile of the project site."
-            )
-        else:
-            identified = (
-                "Analysis identified <b>no</b> BESS distribution segments within 1 mile "
-                "of the project site."
-            )
-        dist_content.append(Paragraph(f"{summary_intro}{identified}", self.styles['DefinitionParagraph']))
+        buffer_counts_early = self._bess_category_buffer_counts(dist_lines, line_to_dict)
+        total_in_mile = len(dist_lines)
+        summary_text = self._bess_distribution_summary_paragraph(
+            total_in_mile,
+            buffer_counts_early["charging"],
+            buffer_counts_early["discharging"],
+            buffer_counts_early["other"],
+        )
+        dist_content.append(Paragraph(summary_text, self.styles['DefinitionParagraph']))
         dist_content.append(Spacer(1, 0.15 * inch))
 
         screenshot = (
@@ -937,110 +1495,73 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
             dist_content.append(figure_caption)
             dist_content.append(Spacer(1, 0.15 * inch))
 
-        excluded_fields = {
-            'geom_type',
-            'has_geojson',
-            'raw',
-            'feeder_id',
-            'feeder_name',
-        }
-        lines_to_display, total_in_buffer = self._table_display_lines(dist_lines, line_to_dict)
-        note = self._truncation_note_paragraph(total_in_buffer)
-        if note:
-            dist_content.append(note)
-            dist_content.append(Spacer(1, 0.08 * inch))
+        excluded_fields = set(BESS_REPORT_COLUMN_SKIP_KEYS)
+        lines_to_display, total_in_buffer = self._table_display_lines_bess(dist_lines, line_to_dict)
 
-        # Candidate columns: sticky identity first, then curated whitelist with any valid value
-        # on the displayed nearest-N rows (same policy as the web BESS panel).
-        field_validity: Dict[str, bool] = {}
-        for line in lines_to_display:
-            line_dict = line_to_dict(line)
-            for key, value in line_dict.items():
-                if key in excluded_fields:
-                    continue
-                if key in BESS_DISTRIBUTION_STICKY_FIELDS or key in BESS_DISTRIBUTION_REPORT_FIELD_SET:
-                    if is_valid_value(value):
-                        field_validity[key] = True
-
-        candidate_keys: List[str] = []
-        seen_candidates: set = set()
-        for key in BESS_DISTRIBUTION_STICKY_FIELDS:
-            if field_validity.get(key) and key not in seen_candidates:
-                candidate_keys.append(key)
-                seen_candidates.add(key)
-        for key in BESS_DISTRIBUTION_REPORT_FIELDS:
-            if field_validity.get(key) and key not in seen_candidates:
-                candidate_keys.append(key)
-                seen_candidates.add(key)
-
-        constant_fields, varying_keys = self._partition_constant_vs_varying_fields(
+        field_validity, display_rows = self._bess_field_validity_maps(
             lines_to_display,
             line_to_dict,
-            candidate_keys,
-        )
-        self._append_bess_common_attributes_table(
-            dist_content,
-            constant_fields,
-            format_field_value,
-            self._format_bess_attribute_label,
+            is_valid_value,
+            excluded_fields,
         )
 
-        if varying_keys:
-            unique_rows = self._dedupe_unique_segment_attribute_rows(
-                lines_to_display,
-                line_to_dict,
-                varying_keys,
+        shared_properties = plan_bess_pdf_shared_properties(
+            lines_to_display,
+            line_to_dict,
+            field_validity.keys(),
+            display_rows,
+            self._partition_constant_vs_varying_fields,
+        )
+        shared_keys = [key for key, _ in shared_properties]
+
+        dist_content.append(
+            Paragraph(
+                "<b>BESS Distribution Lines within 1 Mile</b>",
+                ParagraphStyle(name="BessPdfSectionHead", fontSize=11),
             )
-            unique_field_names = [*varying_keys, "segment_count"]
+        )
+        dist_content.append(Spacer(1, 0.08 * inch))
 
-            def unique_line_to_dict(line):
-                return line if isinstance(line, dict) else line_to_dict(line)
-
-            def format_unique_header(name: str) -> str:
-                if name == "segment_count":
-                    return "Segment Count"
-                return self._format_bess_attribute_label(name)
-
-            def format_unique_value(value):
-                if isinstance(value, bool):
-                    return format_field_value(value)
-                if isinstance(value, int):
-                    return str(value)
-                if isinstance(value, float) and value == int(value) and abs(value) < 1e12:
-                    return str(int(value))
-                return format_field_value(value)
-
-            subtitle = "<b>Segment attributes (vary across rows)</b>"
-            if len(unique_rows) < len(lines_to_display):
-                subtitle = (
-                    f"<b>Segment attributes (vary across rows)</b> — "
-                    f"{len(unique_rows)} unique row{'s' if len(unique_rows) != 1 else ''} "
-                    f"from {len(lines_to_display)} segments"
-                )
-            dist_content.append(
-                Paragraph(subtitle, ParagraphStyle(name="BessVaryingAttrsHead", fontSize=10))
-            )
-            dist_content.append(Spacer(1, 0.06 * inch))
-            self._append_distribution_feature_table(
+        if shared_properties:
+            self._append_bess_common_attributes_table(
                 dist_content,
-                unique_rows,
-                unique_field_names,
-                unique_line_to_dict,
+                shared_properties,
+                format_field_value,
+                self._format_bess_attribute_label,
+                heading="Shared infrastructure attributes",
+                intro=None,
+            )
+
+        buffer_counts = self._bess_category_buffer_counts(dist_lines, line_to_dict)
+        category_specs = (
+            ("charging", "Charging"),
+            ("discharging", "Discharging"),
+            ("other", "Other / Uncategorized"),
+        )
+        for bucket, bucket_title in category_specs:
+            category_lines = self._lines_for_bess_category(lines_to_display, line_to_dict, bucket)
+            if not category_lines and buffer_counts.get(bucket, 0) == 0:
+                continue
+            self._append_bess_pdf_category_block(
+                dist_content,
+                bucket,
+                bucket_title,
+                category_lines,
+                buffer_counts.get(bucket, 0),
+                line_to_dict,
                 is_valid_value,
-                format_unique_value,
+                format_field_value,
+                excluded_fields,
+                shared_keys,
                 table_key,
                 table_title,
-                sticky_fields=(),
-                preferred_field_order=tuple(unique_field_names),
-                format_header_name=format_unique_header,
             )
-        elif constant_fields and lines_to_display:
+
+        if not shared_properties and not lines_to_display:
             dist_content.append(
                 Paragraph(
-                    f"<i>All displayed attributes are the same across the "
-                    f"{len(lines_to_display)} segment"
-                    f"{'s' if len(lines_to_display) != 1 else ''} shown above.</i>",
-                    ParagraphStyle(name="BessAllConstantNote", fontSize=9, alignment=TA_LEFT),
+                    "<i>No displayable BESS facilities for the selected categories.</i>",
+                    ParagraphStyle(name="BessPdfEmpty", fontSize=9, alignment=TA_LEFT),
                 )
             )
         return dist_content

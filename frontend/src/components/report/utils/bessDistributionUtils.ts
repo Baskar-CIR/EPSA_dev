@@ -32,6 +32,33 @@ export const BESS_DISTRIBUTION_TAB_IDS = {
 
 export const BESS_DISTRIBUTION_LEGEND_ID = 'electrical-distribution-bess' as const;
 
+/** Keys that may carry a BESS map still (job capture or client recapture). */
+export const BESS_DISTRIBUTION_SCREENSHOT_KEYS = [
+  BESS_DISTRIBUTION_TAB_ID,
+  BESS_DISTRIBUTION_TAB_IDS.charging,
+  BESS_DISTRIBUTION_TAB_IDS.discharging,
+  'electrical-distribution-bess',
+  'electrical-distribution-bess-charging',
+  'electrical-distribution-bess-discharging',
+] as const;
+
+/** Hide stale job BESS map images (e.g. service-territory red wash) until verified. */
+export function electricalScreenshotsForBessPanel(
+  screenshots: Record<string, string>,
+  verifiedBessUrl?: string | null,
+): Record<string, string> {
+  const next = { ...screenshots };
+  for (const key of BESS_DISTRIBUTION_SCREENSHOT_KEYS) {
+    delete next[key];
+  }
+  if (verifiedBessUrl) {
+    for (const key of BESS_DISTRIBUTION_SCREENSHOT_KEYS) {
+      next[key] = verifiedBessUrl;
+    }
+  }
+  return next;
+}
+
 /** @deprecated Prefer BESS_DISTRIBUTION_LEGEND_ID. */
 export const BESS_DISTRIBUTION_LEGEND_IDS = {
   all: BESS_DISTRIBUTION_LEGEND_ID,

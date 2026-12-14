@@ -16,6 +16,7 @@ import {
   ZoningFeature,
 } from "../types/reportSectionTypes";
 import { ELECTRICAL_DISTRIBUTION_DISPLAY_LIMIT } from "./electricalDistributionDisplayLimit";
+import { filterBessPropertiesForPdfExport } from "./bessPdfBlueColumns";
 
 export interface ReportGenerationRequest {
   projectNo: string;
@@ -738,7 +739,9 @@ export async function generateReport(
                     const db = Number(b.properties?.distance_from_edge ?? Number.POSITIVE_INFINITY);
                     return da - db;
                   });
-                return features.map((feature: any) => ({ ...feature.properties }));
+                return features.map((feature: any) =>
+                  filterBessPropertiesForPdfExport({ ...feature.properties }),
+                );
               })()
             : [],
 

@@ -14,6 +14,8 @@ import { Separator } from "../ui/separator";
 import { useReportStore } from "../../stores/reportStore";
 import { useFullReport } from "./utils/useFullReport";
 import { captureMapScreenshot, ZoneScreenshotResult } from "./utils/mapScreenshotManager";
+import { captureVerifiedBessMapScreenshot } from "./utils/bessMapScreenshot";
+import { clearElectricalMapLayers } from "./utils/electricalMapLayerCleanup";
 import { createSectionExecutionPlan } from "./utils/sectionProcessor";
 import { mapLayerManager, fitMapToAOI } from "./utils/mapLayerManager";
 import { useSectionLayers, addWindTurbinesInBuffer, cancelWindTurbinesInBuffer } from "./utils/useSectionLayers";
@@ -33,9 +35,11 @@ import { oneMileAoiBufferCollection } from "./utils/reportBufferUtils";
 import {
   BESS_DISTRIBUTION_FILL_OPACITY,
   BESS_DISTRIBUTION_LINE_COLOR,
+  BESS_DISTRIBUTION_TAB_ID,
   allBessDistributionFeatures,
   isBessDistributionReportTabId,
 } from "./utils/bessDistributionUtils";
+import { limitBessFeaturesForDisplay } from "./utils/bessDistributionDisplayLimit";
 import { limitFeaturesForDisplay } from "./utils/electricalDistributionDisplayLimit";
 import mapboxgl from "mapbox-gl";
 import { analyticsService } from "@/services/analytics";
@@ -294,6 +298,8 @@ function ReportLayoutInner({
   const lastSkipKeyRef = useRef<string | null>(null);
   const lastRequestLoggedRef = useRef<string | null>(null);
   const firstStatusHandledRef = useRef(false);
+  /** Ensures BESS Distribution Lines Map image is refreshed to match selected table/map features. */
+  const bessMapImageRecapturedRef = useRef(false);
 
   // Phase tracking state for two-phase processing
   const [currentPhase, setCurrentPhase] = useState<
@@ -375,19 +381,20 @@ function ReportLayoutInner({
           }));
         } catch {}
       }
-      try {
-        // Reset overlay/processing state
-        setCurrentPhase("phase1");
-        setPhase1Complete(false);
-        setPhase2Processing(false);
-        setProcessingSections(new Set());
-        setShowScreenshotOverlay(false);
-        setHasReceivedStatus(false);
-        setPhase2CurrentTab("");
-        setPhase1Queue([]);
-        setPhase1Processing(false);
-        setCurrentProcessingSection(null);
-      } catch {}
+        try {
+          // Reset overlay/processing state
+          setCurrentPhase("phase1");
+          setPhase1Complete(false);
+          setPhase2Processing(false);
+          setProcessingSections(new Set());
+          setShowScreenshotOverlay(false);
+          setHasReceivedStatus(false);
+          setPhase2CurrentTab("");
+          setPhase1Queue([]);
+          setPhase1Processing(false);
+          setCurrentProcessingSection(null);
+          bessMapImageRecapturedRef.current = false;
+        } catch {}
     }
   }, [projectType, projectNo, reportData]);
 
@@ -2208,7 +2215,7 @@ function ReportLayoutInner({
               electricalInfraData.bess_distribution_1mi
             );
             const { displayFeatures: bessMapFeatures } =
-              limitFeaturesForDisplay(allFeatures);
+              limitBessFeaturesForDisplay(allFeatures);
             features = bessMapFeatures;
             useBuffer = true;
             bufferMiles = 1;
@@ -2239,6 +2246,7 @@ function ReportLayoutInner({
               data: filteredFc,
             });
 
+            // Heavier paint for Phase-2 still image so purple BESS stays visible after compression.
             mapInstance.addLayer({
               id: `${sourceId}-line`,
               type: "line",
@@ -2246,7 +2254,7 @@ function ReportLayoutInner({
               filter: ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]],
               paint: {
                 "line-color": lineColor,
-                "line-width": ["interpolate", ["linear"], ["zoom"], 5, 2, 10, 3, 15, 4],
+                "line-width": 4.5,
                 "line-opacity": 1,
               },
             });
@@ -2261,7 +2269,7 @@ function ReportLayoutInner({
               filter: ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
               paint: {
                 "fill-color": lineColor,
-                "fill-opacity": BESS_DISTRIBUTION_FILL_OPACITY,
+                "fill-opacity": 0.55,
               },
             });
             mapInstance.addLayer({
@@ -2271,8 +2279,8 @@ function ReportLayoutInner({
               filter: ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
               paint: {
                 "line-color": lineColor,
-                "line-width": 0.8,
-                "line-opacity": 0.45,
+                "line-width": 2,
+                "line-opacity": 0.9,
               },
             });
             hoverCleanups.push(
@@ -5554,6 +5562,158 @@ function ReportLayoutInner({
     }
   }, [currentPhase, phase2Processing]); // Only depend on phase changes, not on screenshots or reportSections
 
+  // Async job screenshots are often stale / empty for BESS while the interactive map
+  // uses live category-limited features. Re-capture the BESS Distribution Lines Map
+  // image once from those same selected features so the report image matches the map.
+  useEffect(() => {
+    if (!includesBess) return;
+    if (currentPhase !== "complete") return;
+    if (bessMapImageRecapturedRef.current) return;
+    if (!aoiFeatures?.length) return;
+
+    const electricalInfraData = (reportSections["electrical"]?.data ||
+      (reportData as any)?.sections?.electrical?.data ||
+      (reportData as any)?.sections?.electrical) as any;
+    const bessFc = electricalInfraData?.bess_distribution_1mi;
+    if (!bessFc) return;
+
+    const allFeatures = allBessDistributionFeatures(bessFc).filter(
+      (f) => f?.properties != null,
+    );
+    const { displayFeatures } = limitBessFeaturesForDisplay(allFeatures);
+    if (!displayFeatures.length) return;
+
+    let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const runCapture = (attempt: number) => {
+      if (cancelled) return;
+      const mapInstance = mapRef.current?.getMapInstance();
+      if (!mapInstance) {
+        if (attempt < 40) {
+          retryTimer = setTimeout(() => runCapture(attempt + 1), 250);
+        } else {
+          bessMapImageRecapturedRef.current = false;
+        }
+        return;
+      }
+      if (bessMapImageRecapturedRef.current) return;
+      bessMapImageRecapturedRef.current = true;
+
+      const sourceId = "infra-bess-distribution-1mi";
+      const lineColor = BESS_DISTRIBUTION_LINE_COLOR;
+      const filteredFc: GeoJSON.FeatureCollection = {
+        type: "FeatureCollection",
+        features: displayFeatures,
+      };
+
+      try {
+        clearElectricalMapLayers(mapInstance);
+        for (const layerSuffix of ["-line", "-fill", "-outline"] as const) {
+          const layerId = `${sourceId}${layerSuffix}`;
+          if (mapInstance.getLayer(layerId)) mapInstance.removeLayer(layerId);
+        }
+        if (mapInstance.getSource(sourceId)) mapInstance.removeSource(sourceId);
+
+        mapInstance.addSource(sourceId, { type: "geojson", data: filteredFc });
+        mapInstance.addLayer({
+          id: `${sourceId}-line`,
+          type: "line",
+          source: sourceId,
+          filter: ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]],
+          paint: { "line-color": lineColor, "line-width": 4.5, "line-opacity": 1 },
+        });
+        mapInstance.addLayer({
+          id: `${sourceId}-fill`,
+          type: "fill",
+          source: sourceId,
+          filter: ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+          paint: { "fill-color": lineColor, "fill-opacity": 0.55 },
+        });
+        mapInstance.addLayer({
+          id: `${sourceId}-outline`,
+          type: "line",
+          source: sourceId,
+          filter: ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+          paint: { "line-color": lineColor, "line-width": 2, "line-opacity": 0.9 },
+        });
+
+        const circleSourceId = "bess-distribution-circle-1mi";
+        const circleLayerId = `${circleSourceId}-line`;
+        if (mapInstance.getLayer(circleLayerId)) mapInstance.removeLayer(circleLayerId);
+        if (mapInstance.getSource(circleSourceId)) mapInstance.removeSource(circleSourceId);
+        mapInstance.addSource(circleSourceId, {
+          type: "geojson",
+          data: oneMileAoiBufferCollection(aoiFeatures),
+        });
+        mapInstance.addLayer({
+          id: circleLayerId,
+          type: "line",
+          source: circleSourceId,
+          paint: {
+            "line-color": "#FFD700",
+            "line-width": 2.5,
+            "line-opacity": 0.8,
+            "line-dasharray": [5, 5],
+          },
+        });
+
+        const bounds = new mapboxgl.LngLatBounds();
+        const bufferFeature = turf.buffer(
+          turf.centroid(turf.featureCollection(aoiFeatures as any)),
+          1,
+          { units: "miles" },
+        );
+        if (bufferFeature?.geometry?.type === "Polygon") {
+          bufferFeature.geometry.coordinates[0].forEach((coord: number[]) => {
+            bounds.extend([coord[0], coord[1]]);
+          });
+        }
+        mapInstance.fitBounds(bounds, {
+          padding: { top: 200, bottom: 200, left: 100, right: 100 },
+          animate: false,
+        });
+
+        mapInstance.once("idle", () => {
+          if (cancelled) return;
+          void captureVerifiedBessMapScreenshot(mapInstance, aoiFeatures).then((dataUrl) => {
+            if (cancelled) return;
+            if (!dataUrl) {
+              bessMapImageRecapturedRef.current = false;
+              return;
+            }
+            captureFinished = true;
+            updateSectionScreenshot(BESS_DISTRIBUTION_TAB_ID, dataUrl);
+            console.info(
+              "[ReportLayout] Recaptured BESS Distribution Lines Map from selected features",
+              { featureCount: displayFeatures.length },
+            );
+          });
+        });
+      } catch (err) {
+        console.error("[ReportLayout] Failed to recapture BESS map image", err);
+        bessMapImageRecapturedRef.current = false;
+      }
+    };
+
+    let captureFinished = false;
+    runCapture(0);
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (!captureFinished) {
+        bessMapImageRecapturedRef.current = false;
+      }
+    };
+  }, [
+    includesBess,
+    currentPhase,
+    aoiFeatures,
+    reportSections,
+    reportData,
+    updateSectionScreenshot,
+  ]);
+
   // Track previous projectNo to detect actual project changes (not just prop updates)
   const prevProjectNoRef = useRef<string | null>(null);
   
@@ -5566,6 +5726,9 @@ function ReportLayoutInner({
     // Detect project change both across prop updates and across separate mounts
     const isProjectChangeFromRef =
       prevProjectNo !== null && prevProjectNo !== projectNo;
+    if (isProjectChangeFromRef || prevProjectNo === null) {
+      bessMapImageRecapturedRef.current = false;
+    }
     const isProjectChangeFromStore =
       prevProjectNo === null &&
       !!storeProjectNo &&
