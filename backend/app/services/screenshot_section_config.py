@@ -2954,9 +2954,14 @@ def _extract_generic_overlay(
                         for f in features
                         if _bess_cat(f.get("properties") or {}) == want
                     ]
+                joined = any(
+                    isinstance(f, dict)
+                    and (f.get("properties") or {}).get("segment_count") not in (None, "")
+                    for f in features
+                )
                 return {
                     "type": "FeatureCollection",
-                    "features": _limit_bess_distribution_features(features),
+                    "features": features if joined else _limit_bess_distribution_features(features),
                 }
         key_map = {
             "service-territory": "service_territories",

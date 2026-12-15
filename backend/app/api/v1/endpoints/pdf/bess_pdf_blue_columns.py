@@ -22,7 +22,7 @@ from .bess_mandatory_fields import (
 BESS_PDF_MAX_SEGMENT_COLUMNS = 9
 
 # Shown in PDF segment tables when present; owner_name / sub_category usually move to Properties.
-BESS_PDF_BLUE_IDENTITY_FIELDS = ("category",)
+BESS_PDF_BLUE_IDENTITY_FIELDS = ("category", "segment_count")
 
 _FEEDER_CANON = frozenset(
     {
@@ -364,6 +364,8 @@ def filter_bess_properties_for_pdf(props: Dict[str, Any]) -> Dict[str, Any]:
             filtered[key] = value
     if "distance_from_edge" in flat:
         filtered["distance_from_edge"] = flat["distance_from_edge"]
+    if "segment_count" in flat:
+        filtered["segment_count"] = flat["segment_count"]
     return filtered
 
 

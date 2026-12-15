@@ -38,6 +38,7 @@ import {
   BESS_DISTRIBUTION_TAB_ID,
   allBessDistributionFeatures,
   isBessDistributionReportTabId,
+  isJoinedBessLineSet,
 } from "./utils/bessDistributionUtils";
 import { limitBessFeaturesForDisplay } from "./utils/bessDistributionDisplayLimit";
 import { limitFeaturesForDisplay } from "./utils/electricalDistributionDisplayLimit";
@@ -2214,8 +2215,9 @@ function ReportLayoutInner({
             const allFeatures = allBessDistributionFeatures(
               electricalInfraData.bess_distribution_1mi
             );
-            const { displayFeatures: bessMapFeatures } =
-              limitBessFeaturesForDisplay(allFeatures);
+            const bessMapFeatures = isJoinedBessLineSet(allFeatures)
+              ? allFeatures
+              : limitBessFeaturesForDisplay(allFeatures).displayFeatures;
             features = bessMapFeatures;
             useBuffer = true;
             bufferMiles = 1;
@@ -5580,7 +5582,9 @@ function ReportLayoutInner({
     const allFeatures = allBessDistributionFeatures(bessFc).filter(
       (f) => f?.properties != null,
     );
-    const { displayFeatures } = limitBessFeaturesForDisplay(allFeatures);
+    const displayFeatures = isJoinedBessLineSet(allFeatures)
+      ? allFeatures
+      : limitBessFeaturesForDisplay(allFeatures).displayFeatures;
     if (!displayFeatures.length) return;
 
     let cancelled = false;

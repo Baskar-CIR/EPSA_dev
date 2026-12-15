@@ -167,6 +167,10 @@ export function buildBessDistributionTableColumns(
     seen.add(actual);
   }
 
+  if (availableKeys.has('segment_count') && !seen.has('segment_count')) {
+    columns.push('segment_count');
+  }
+
   return columns;
 }
 
@@ -193,6 +197,7 @@ const BESS_ATTRIBUTE_UNIT_SUFFIXES: Array<{ re: RegExp; unit: string }> = [
  * do not collapse two different fields into one duplicated header.
  */
 const BESS_ATTRIBUTE_LABEL_OVERRIDES: Record<string, string> = {
+  segment_count: 'Segments joined',
   voltage_kv: 'Circuit Voltage (kV)',
   over_voltage_kv: 'Over Voltage (kV)',
   flicker: 'Flicker (MW)',

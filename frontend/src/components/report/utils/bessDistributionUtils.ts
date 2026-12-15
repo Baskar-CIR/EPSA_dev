@@ -126,6 +126,63 @@ export function countBessDistributionAll(fc?: BessDistribution1MiLike): number {
   return allBessDistributionFeatures(fc).length;
 }
 
+/** Joined lines from the report query carry how many pieces were merged. */
+export function isJoinedBessLine(feature: Feature | null | undefined): boolean {
+  const count = (feature?.properties as Record<string, unknown> | null)?.segment_count;
+  return count !== null && count !== undefined && String(count).trim() !== '';
+}
+
+export function isJoinedBessLineSet(features: readonly Feature[]): boolean {
+  return features.some((feature) => isJoinedBessLine(feature));
+}
+
+export const BESS_TABLE_LINE_LIMIT = 25;
+
+export type BessLineTotals = {
+  joined: boolean;
+  segmentCount: number;
+  lineCount: number;
+  chargingSegments: number;
+  dischargingSegments: number;
+  otherSegments: number;
+  chargingLines: number;
+  dischargingLines: number;
+  otherLines: number;
+};
+
+/** Segment totals for the sentence, and line totals for the map and table. */
+export function bessLineTotals(features: readonly Feature[]): BessLineTotals {
+  const joined = isJoinedBessLineSet(features);
+  const totals: BessLineTotals = {
+    joined,
+    segmentCount: 0,
+    lineCount: features.length,
+    chargingSegments: 0,
+    dischargingSegments: 0,
+    otherSegments: 0,
+    chargingLines: 0,
+    dischargingLines: 0,
+    otherLines: 0,
+  };
+  for (const feature of features) {
+    const props = (feature.properties || {}) as Record<string, unknown>;
+    const pieces = joined ? Number(props.segment_count) || 1 : 1;
+    const category = bessFeatureCategory(props);
+    totals.segmentCount += pieces;
+    if (category === 'charging') {
+      totals.chargingSegments += pieces;
+      totals.chargingLines += 1;
+    } else if (category === 'discharging') {
+      totals.dischargingSegments += pieces;
+      totals.dischargingLines += 1;
+    } else {
+      totals.otherSegments += pieces;
+      totals.otherLines += 1;
+    }
+  }
+  return totals;
+}
+
 /** Primary + legacy screenshot keys for the unified BESS tab. */
 export function bessScreenshotForUnifiedTab(
   screenshots: Record<string, string>,

@@ -15,6 +15,7 @@ import {
   BESS_DISTRIBUTION_LINE_COLOR,
   allBessDistributionFeatures,
   isBessDistributionReportTabId,
+  isJoinedBessLineSet,
 } from './bessDistributionUtils';
 import { limitBessFeaturesForDisplay } from './bessDistributionDisplayLimit';
 import { limitFeaturesForDisplay } from './electricalDistributionDisplayLimit';
@@ -3171,8 +3172,9 @@ export const useSectionLayers = ({
         const sourceId = 'infra-bess-distribution-1mi';
         if (electricalData?.bess_distribution_1mi) {
           const allFeatures = allBessDistributionFeatures(electricalData.bess_distribution_1mi);
-          const { displayFeatures: bessDisplayFeatures } =
-            limitBessFeaturesForDisplay(allFeatures);
+          const bessDisplayFeatures = isJoinedBessLineSet(allFeatures)
+            ? allFeatures
+            : limitBessFeaturesForDisplay(allFeatures).displayFeatures;
           const filteredFc: GeoJSON.FeatureCollection = {
             type: 'FeatureCollection',
             features: bessDisplayFeatures,

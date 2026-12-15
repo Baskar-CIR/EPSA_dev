@@ -786,6 +786,21 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
             return "charging"
         return "other"
 
+    def _joined_row_for_table(self, row: dict) -> bool:
+        """Table rows need a feeder id or a hosting/voltage value. Section-only pieces stay on the map."""
+        flat = self._flatten_bess_row(row)
+        keys = (
+            "feeder_id",
+            "feeder_circuit_designation_file",
+            "circuit_id",
+            "feeder1",
+            "base_voltage_kvll",
+            "base_voltage_(kvll)",
+            *BESS_HOSTING_CAPACITY_FIELDS,
+            *BESS_VOLTAGE_FIELDS,
+        )
+        return self._has_meaningful_bess_field(flat, keys)
+
     def _bess_category_buffer_counts(self, lines: list, line_to_dict) -> Dict[str, int]:
         counts = {"charging": 0, "discharging": 0, "other": 0}
         for line in lines:
@@ -802,6 +817,8 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
         charging: int,
         discharging: int,
         other: int = 0,
+        line_count: int = 0,
+        table_line_count: int = 0,
     ) -> str:
         """Opening narrative for BESS distribution PDF subsection (counts from 1-mile buffer)."""
         intro = (
@@ -823,6 +840,29 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
 
         def seg_word(n: int) -> str:
             return "segment" if n == 1 else "segments"
+
+        if line_count > 0:
+            line_word = "line" if line_count == 1 else "lines"
+            middle = (
+                f"A total of <b>{total:,}</b> segments on <b>{line_count:,}</b> {line_word} "
+                f"were identified within 1 mile "
+                f"(<b>{charging:,}</b> charging, <b>{discharging:,}</b> discharging"
+            )
+            if other > 0:
+                middle += f", <b>{other:,}</b> other"
+            middle += ")."
+            if table_line_count and table_line_count < line_count:
+                shown = min(25, table_line_count)
+                word = "line" if shown == 1 else "lines"
+                middle += (
+                    f" The table lists the {shown:,} nearest {word} that publish a feeder "
+                    "or hosting capacity."
+                )
+            else:
+                shown = min(25, line_count)
+                if line_count > shown:
+                    middle += f" Showing the {shown} nearest lines."
+            return intro + middle + closing
 
         middle = (
             f"A total of <b>{total:,}</b> distribution network {seg_word(total)} were identified, "
@@ -913,9 +953,15 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
         )
 
         shown = len(category_lines)
+        joined_lines = any(
+            isinstance(line_to_dict(line), dict)
+            and line_to_dict(line).get("segment_count") not in (None, "")
+            for line in category_lines
+        )
+        count_label = "lines" if joined_lines else "in buffer"
         dist_content.append(
             Paragraph(
-                f"<b>{bucket_title}</b> ({shown:,} of {buffer_count:,} in buffer)",
+                f"<b>{bucket_title}</b> ({shown:,} of {buffer_count:,} {count_label})",
                 ParagraphStyle(name=f"BessPdfCatHead_{bucket}", fontSize=10),
             )
         )
@@ -990,6 +1036,23 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
         N discharging + N other. Rank by filled attribute count, then nearest.
         Hosting + voltage boost richness when present but are not a hard gate.
         """
+        joined: List[Tuple[Any, dict]] = []
+        plain: List[Any] = []
+        for line in lines:
+            row = line_to_dict(line)
+            if isinstance(row, dict) and row.get("segment_count") not in (None, ""):
+                joined.append((line, row))
+            elif isinstance(row, dict):
+                plain.append(line)
+        if joined and not plain:
+            kept = [
+                (line, row)
+                for line, row in joined
+                if self._joined_row_for_table(row)
+            ]
+            ordered = sorted(kept, key=lambda item: self._line_distance_sort_key(item[1]))
+            return [line for line, _ in ordered[:25]], len(kept)
+
         total = len(lines)
         buckets: Dict[str, List[Tuple[Any, dict]]] = {
             "charging": [],
@@ -1465,14 +1528,46 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
         subsection_paragraph._bookmark_type = "subsection"
         dist_content.append(subsection_paragraph)
 
-        buffer_counts_early = self._bess_category_buffer_counts(dist_lines, line_to_dict)
-        total_in_mile = len(dist_lines)
-        summary_text = self._bess_distribution_summary_paragraph(
-            total_in_mile,
-            buffer_counts_early["charging"],
-            buffer_counts_early["discharging"],
-            buffer_counts_early["other"],
-        )
+        def _piece_count(line: Any) -> int:
+            row = line_to_dict(line)
+            if not isinstance(row, dict):
+                return 1
+            try:
+                return int(row.get("segment_count") or 1)
+            except (TypeError, ValueError):
+                return 1
+
+        joined = any(_piece_count(line) > 1 or (
+            isinstance(line_to_dict(line), dict) and line_to_dict(line).get("segment_count") not in (None, "")
+        ) for line in dist_lines)
+        segment_counts = {"charging": 0, "discharging": 0, "other": 0}
+        for line in dist_lines:
+            row = line_to_dict(line)
+            flat = self._flatten_bess_row(row) if isinstance(row, dict) else {}
+            segment_counts[self._bess_category_bucket(flat)] += _piece_count(line)
+        line_counts = self._bess_category_buffer_counts(dist_lines, line_to_dict)
+        worthy_lines = [
+            line
+            for line in dist_lines
+            if isinstance(line_to_dict(line), dict)
+            and self._joined_row_for_table(line_to_dict(line))
+        ] if joined else []
+        if joined:
+            summary_text = self._bess_distribution_summary_paragraph(
+                sum(segment_counts.values()),
+                segment_counts["charging"],
+                segment_counts["discharging"],
+                segment_counts["other"],
+                line_count=len(dist_lines),
+                table_line_count=len(worthy_lines),
+            )
+        else:
+            summary_text = self._bess_distribution_summary_paragraph(
+                len(dist_lines),
+                line_counts["charging"],
+                line_counts["discharging"],
+                line_counts["other"],
+            )
         dist_content.append(Paragraph(summary_text, self.styles['DefinitionParagraph']))
         dist_content.append(Spacer(1, 0.15 * inch))
 
@@ -1532,7 +1627,11 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
                 intro=None,
             )
 
-        buffer_counts = self._bess_category_buffer_counts(dist_lines, line_to_dict)
+        buffer_counts = (
+            self._bess_category_buffer_counts(worthy_lines, line_to_dict)
+            if joined
+            else line_counts
+        )
         category_specs = (
             ("charging", "Charging"),
             ("discharging", "Discharging"),

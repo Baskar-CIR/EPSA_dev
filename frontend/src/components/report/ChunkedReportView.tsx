@@ -27,6 +27,7 @@ import {
   BESS_DISTRIBUTION_TAB_ID,
   allBessDistributionFeatures,
   bessScreenshotForUnifiedTab,
+  isJoinedBessLineSet,
   electricalScreenshotsForBessPanel,
 } from './utils/bessDistributionUtils';
 
@@ -221,7 +222,9 @@ function ChunkedReportViewInner({
     const allFeatures = allBessDistributionFeatures(bessFc as any).filter(
       (f) => f?.properties != null,
     );
-    const { displayFeatures } = limitBessFeaturesForDisplay(allFeatures);
+    const displayFeatures = isJoinedBessLineSet(allFeatures)
+      ? allFeatures
+      : limitBessFeaturesForDisplay(allFeatures).displayFeatures;
     if (!displayFeatures.length) return;
 
     let cancelled = false;

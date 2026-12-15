@@ -355,19 +355,8 @@ def clip_project_bess_distribution_lines(
         "bess_distribution_lines",
     )
 
-    def _bess_props_select() -> str:
-        return """
-              (
-                COALESCE(raw, '{}'::jsonb)
-                - ARRAY['geom', 'geometry', 'owner_name', 'category', 'sub_category', 'distance_from_edge']
-              ) || jsonb_build_object(
-                'owner_name', owner_name,
-                'category', resolved_category,
-                'sub_category', sub_category,
-                'distance_from_edge', distance_from_edge
-              )
-        """
-
+    # One feature per line: same feeder + owner + category, or touching pieces
+    # when the feeder id is empty. Attributes come from the nearest piece.
     sql = text(f"""
         WITH
           aoi AS (
@@ -395,12 +384,55 @@ def clip_project_bess_distribution_lines(
               ST_Distance(
                 ST_Transform(aoi.geom, 5070),
                 ST_Transform(b.geom, 5070)
-              ) / 1609.34 AS distance_from_edge
+              ) / 1609.34 AS distance_from_edge,
+              COALESCE(
+                NULLIF(TRIM(b.raw->>'feeder_circuit_designation_file'), ''),
+                NULLIF(TRIM(b.raw->>'feeder_id'), ''),
+                NULLIF(TRIM(b.raw->>'circuit_id'), ''),
+                ''
+              ) AS feeder_key
             FROM {bess_table} b
             JOIN search_area s ON ST_Intersects(b.geom, s.geom)
             CROSS JOIN aoi
             WHERE ST_IsValid(b.geom)
-            ORDER BY distance_from_edge
+          ),
+          clustered AS (
+            SELECT
+              *,
+              ST_ClusterDBSCAN(geometry, 0, 1) OVER (
+                PARTITION BY COALESCE(owner_name, ''), resolved_category, feeder_key
+              ) AS cluster_id
+            FROM intersecting_geom
+          ),
+          keyed AS (
+            SELECT
+              *,
+              CASE
+                WHEN feeder_key <> '' THEN feeder_key
+                ELSE 'cluster:' || cluster_id::text
+              END AS line_key
+            FROM clustered
+          ),
+          grouped AS (
+            SELECT
+              COALESCE(owner_name, '') AS owner_name,
+              resolved_category,
+              COUNT(*)::int AS segment_count,
+              MIN(distance_from_edge) AS distance_from_edge,
+              (array_agg(sub_category ORDER BY distance_from_edge))[1] AS sub_category,
+              (array_agg(raw ORDER BY distance_from_edge))[1] AS raw,
+              (array_agg(feeder_key ORDER BY distance_from_edge))[1] AS feeder_key,
+              CASE
+                WHEN COUNT(*) FILTER (
+                  WHERE GeometryType(geometry) IN ('LINESTRING', 'MULTILINESTRING')
+                ) > 0
+                THEN ST_LineMerge(
+                  ST_UnaryUnion(ST_Collect(ST_CollectionExtract(geometry, 2)))
+                )
+                ELSE ST_UnaryUnion(ST_Collect(geometry))
+              END AS geometry
+            FROM keyed
+            GROUP BY COALESCE(owner_name, ''), resolved_category, line_key
           )
         SELECT jsonb_build_object(
           'type', 'FeatureCollection',
@@ -408,12 +440,27 @@ def clip_project_bess_distribution_lines(
             jsonb_build_object(
               'type', 'Feature',
               'geometry', ST_AsGeoJSON(geometry)::jsonb,
-              'properties', {_bess_props_select()}
+              'properties', (
+                COALESCE(raw, '{{}}'::jsonb)
+                - ARRAY['geom', 'geometry', 'owner_name', 'category', 'sub_category', 'distance_from_edge', 'segment_count']
+              ) || jsonb_build_object(
+                'owner_name', NULLIF(owner_name, ''),
+                'category', resolved_category,
+                'sub_category', sub_category,
+                'distance_from_edge', distance_from_edge,
+                'segment_count', segment_count
+              ) || CASE
+                WHEN feeder_key <> '' THEN jsonb_build_object(
+                  'feeder_circuit_designation_file', feeder_key
+                )
+                ELSE '{{}}'::jsonb
+              END
             ) ORDER BY distance_from_edge
           ), '[]'::jsonb)
         ) AS geojson
-        FROM intersecting_geom
-        """.replace("{_bess_props_select()}", _bess_props_select()))
+        FROM grouped
+        WHERE geometry IS NOT NULL AND NOT ST_IsEmpty(geometry)
+        """)
 
     try:
         with get_db_connection_with_retry() as conn:
@@ -438,7 +485,31 @@ def clip_project_bess_distribution_lines(
                     else:
                         props["category"] = cat
                 feature["properties"] = props
-            logger.info(f"Got {len(geojson.get('features', []))} BESS distribution lines back from DB")
+            features = geojson.get("features") or []
+            total_segments = 0
+            charging_segments = 0
+            discharging_segments = 0
+            for feature in features:
+                props = feature.get("properties") or {}
+                try:
+                    count = int(props.get("segment_count") or 1)
+                except (TypeError, ValueError):
+                    count = 1
+                total_segments += count
+                if props.get("category") == "discharging":
+                    discharging_segments += count
+                elif props.get("category") == "charging":
+                    charging_segments += count
+            geojson["total_segments"] = total_segments
+            geojson["charging_segments"] = charging_segments
+            geojson["discharging_segments"] = discharging_segments
+            geojson["line_count"] = len(features)
+            logger.info(
+                "Got %s BESS lines (%s segments) within %s mile",
+                len(features),
+                total_segments,
+                miles,
+            )
             return geojson
     except DatabaseConnectionError:
         logger.error("Database connection failed during BESS distribution-lines clipping")
