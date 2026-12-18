@@ -28,18 +28,19 @@ function panelToggleKeys(): Set<string> {
 
 describe('layer pack catalog', () => {
   it('matches the plan matrix layer counts', () => {
-    // Explorer contributes 20 keys against 22 catalog layers: "Google Street View"
-    // and "Archaeological Places (State)" have no state key to gate.
+    // Explorer contributes 21 keys against 23 catalog layers: "Google Street View"
+    // and "Archaeological Places (State)" have no state key to gate. Cropland is an
+    // extra map layer on this pack.
     expect(PACK_LAYER_KEYS[FREE_PACK]).toHaveLength(3);
-    expect(PACK_LAYER_KEYS[EXPLORER_PACK]).toHaveLength(20);
+    expect(PACK_LAYER_KEYS[EXPLORER_PACK]).toHaveLength(21);
     expect(PACK_LAYER_KEYS[INFRASTRUCTURE_PACK]).toHaveLength(29);
     expect(PACK_LAYER_KEYS[MARKET_INTELLIGENCE_PACK]).toHaveLength(16);
   });
 
   it('assigns each layer to exactly one pack', () => {
     const keys = Object.values(PACK_LAYER_KEYS).flat();
-    expect(keys).toHaveLength(68);
-    expect(new Set(keys).size).toBe(68);
+    expect(keys).toHaveLength(69);
+    expect(new Set(keys).size).toBe(69);
   });
 
   it('covers every toggle in LayerPanel, and invents none', () => {
@@ -110,7 +111,7 @@ const ALL_PACKS = [
 
 const ADVERTISED: Record<string, number> = {
   [FREE_PACK]: 3,
-  [EXPLORER_PACK]: 22,
+  [EXPLORER_PACK]: 23,
   [INFRASTRUCTURE_PACK]: 29,
   [MARKET_INTELLIGENCE_PACK]: 16,
 };

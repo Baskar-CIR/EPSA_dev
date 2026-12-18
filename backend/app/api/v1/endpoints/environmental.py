@@ -1691,6 +1691,115 @@ async def analyze_land_cover(request: LandCoverAnalysisRequest) -> LandCoverAnal
     )
 
 
+class CroplandAnalysisRequest(BaseModel):
+    project_id: str
+
+
+async def analyze_cropland(request: CroplandAnalysisRequest) -> LandCoverAnalysisResponse:
+    """Clip the cropland raster to the project AOI and summarize class acres."""
+    from app.services.cdl_analysis import CDL_YEAR, classes_from_code_acres, cropland_summary
+
+    project_data = await DatabaseService.get_document("projects", request.project_id)
+    if not project_data:
+        raise HTTPException(status_code=404, detail=f"Project {request.project_id} not found")
+
+    aoi_geom = _project_aoi_geometry(project_data)
+    crop_land_table = section_data_source_resolver.get_table_sync(
+        "US",
+        "environmental_due_diligence",
+        "crop_land",
+    )
+
+    # crop_land stores EPSG:4326 pixels with SRID 0. The GiST index is on rast,
+    # so the bbox test compares against the AOI with that same unset SRID.
+    query = text(f"""
+        WITH aoi AS (
+            SELECT ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(:geom_json), 4326)) AS geom
+        ),
+        clipped AS (
+            SELECT ST_Clip(
+                CASE WHEN ST_SRID(t.rast) = 0 THEN ST_SetSRID(t.rast, 4326) ELSE t.rast END,
+                CASE
+                    WHEN COALESCE(NULLIF(ST_SRID(t.rast), 0), 4326) = 4326 THEN a.geom
+                    ELSE ST_Transform(a.geom, ST_SRID(t.rast))
+                END,
+                TRUE
+            ) AS rast
+            FROM {crop_land_table} t, aoi a
+            WHERE COALESCE(t.year, 2025) = 2025
+              AND t.rast && CASE
+                    WHEN COALESCE(NULLIF(ST_SRID(t.rast), 0), 4326) = 4326 THEN ST_SetSRID(a.geom, 0)
+                    ELSE ST_Transform(a.geom, ST_SRID(t.rast))
+                  END
+              AND ST_Intersects(
+                    CASE WHEN ST_SRID(t.rast) = 0 THEN ST_SetSRID(t.rast, 4326) ELSE t.rast END,
+                    CASE
+                        WHEN COALESCE(NULLIF(ST_SRID(t.rast), 0), 4326) = 4326 THEN a.geom
+                        ELSE ST_Transform(a.geom, ST_SRID(t.rast))
+                    END
+                  )
+        ),
+        dumped AS (
+            SELECT (dp).val::int AS class_code, (dp).geom AS geom
+            FROM clipped, LATERAL ST_DumpAsPolygons(rast, 1) AS dp
+            WHERE (dp).val > 0
+        ),
+        dissolved AS (
+            SELECT class_code, ST_Union(geom) AS geom
+            FROM dumped
+            GROUP BY class_code
+        )
+        SELECT
+            class_code,
+            ST_Area(ST_Transform(
+                CASE WHEN ST_SRID(geom) = 0 THEN ST_SetSRID(geom, 4326) ELSE geom END,
+                5070
+            )) * 0.000247105 AS acres,
+            ST_AsGeoJSON(
+                ST_Transform(
+                    ST_SimplifyPreserveTopology(
+                        CASE WHEN ST_SRID(geom) = 0 THEN ST_SetSRID(geom, 4326) ELSE geom END,
+                        CASE WHEN COALESCE(NULLIF(ST_SRID(geom), 0), 4326) = 4326 THEN 0.00005 ELSE 15 END
+                    ),
+                    4326
+                )
+            ) AS geojson
+        FROM dissolved
+        ORDER BY acres DESC
+    """)
+
+    try:
+        with get_db_connection() as db:
+            db.execute(text("SET LOCAL statement_timeout = '120000'"))
+            rows = db.execute(query, {"geom_json": json.dumps(aoi_geom)}).mappings().all()
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Cropland query failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Cropland analysis failed: {e}")
+
+    code_rows = []
+    for row in rows:
+        acres = float(row["acres"] or 0)
+        if acres <= 0:
+            continue
+        code_rows.append((int(row["class_code"]), acres, row["geojson"]))
+
+    grouped, total_acres, feature_rows = classes_from_code_acres(code_rows)
+    classes = [LandCoverClassRow(**row) for row in grouped]
+    features = [
+        WetlandFeature(geometry=feature["geometry"], properties=feature["properties"])
+        for feature in feature_rows
+    ]
+    return LandCoverAnalysisResponse(
+        total_acres=total_acres,
+        classes=classes,
+        features=features,
+        analysis_summary=cropland_summary(grouped, total_acres),
+        source=f"USDA NASS Cropland Data Layer {CDL_YEAR}",
+    )
+
+
 
 
 

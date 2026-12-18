@@ -29,6 +29,7 @@ import { processNationalRiskIndexProperties } from '../popup/NationalRiskIndexPo
 import { processEarthquakeHazardProperties } from '../popup/EarthquakeHazardPopup';
 import { processHailRiskProperties } from '../popup/HailRiskPopup';
 import { getLandCoverClassName, processLandCoverProperties } from '../popup/LandCoverPopup';
+import { getCroplandClassName, processCroplandProperties } from '../popup/CroplandPopup';
 import { ZoningPopup, processZoningProperties } from '../popup/ZoningPopup';
 import { loadMapIcons, loadFccFaaIcons } from '../config/mapIcons';
 import { notifyLayerLoadError } from '../utils/layerLoadErrors';
@@ -316,6 +317,7 @@ export const useLayerManager = (
     usgsTopo: false,
     treeCanopyCover: false,
     landCover: false,
+    cropland: false,
     openInfraMap: false,
     transmissionLines: false,
     distributionLines: false,
@@ -2413,6 +2415,42 @@ const handleNCEDClick = useCallback(async (e: mapboxgl.MapMouseEvent) => {
     }
   }, [map]);
 
+  const handleCroplandClick = useCallback(async (e: mapboxgl.MapMouseEvent) => {
+    if (interactionsDisabledRef.current) return;
+    if (!map) return;
+
+    map.getCanvas().style.cursor = 'wait';
+
+    try {
+      const params = buildBufferedWmsGetFeatureInfoParams(map, e, {
+        queryLayers: 'epsa:Cropland_10m_2025_US_F',
+        layers: 'epsa:Cropland_10m_2025_US_F',
+      });
+      const url = `${GEOSERVER_BASE_URL}/wms?${params.toString()}`;
+      const response = await fetchGeoserver(url);
+      if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+      const data = await response.json();
+
+      const features = data?.features || [];
+      if (!features.length) return;
+
+      const f = features[0];
+      if (currentClickIdRef.current) {
+        const props = (f?.properties || {}) as Record<string, any>;
+        submitClickResult(currentClickIdRef.current, {
+          key: 'cropland',
+          title: getCroplandClassName(props) || 'Cropland',
+          feature: f as any,
+          grouped: processCroplandProperties(props)
+        });
+      }
+    } catch (err) {
+      console.error('Error fetching Cropland info:', err);
+    } finally {
+      map.getCanvas().style.cursor = '';
+    }
+  }, [map]);
+
   const handleLandCoverClick = useCallback(async (e: mapboxgl.MapMouseEvent) => {
     if (interactionsDisabledRef.current) return;
     if (!map) return;
@@ -3644,6 +3682,7 @@ const handlePopupDisplay = useCallback((feature: any, lngLat: mapboxgl.LngLat, t
     const earthquakeHazardVisible = map.getLayer('us-earthquake-hazard-layer') && map.getLayoutProperty('us-earthquake-hazard-layer', 'visibility') !== 'none';
     const hailRiskVisible = map.getLayer('hail-risk-layer') && map.getLayoutProperty('hail-risk-layer', 'visibility') !== 'none';
     const landCoverVisible = map.getLayer('land-cover-layer') && map.getLayoutProperty('land-cover-layer', 'visibility') !== 'none';
+    const croplandVisible = map.getLayer('cropland-layer') && map.getLayoutProperty('cropland-layer', 'visibility') !== 'none';
     const endangeredSpeciesRangeVisible = map.getLayer('ipac-layer') && map.getLayoutProperty('ipac-layer', 'visibility') !== 'none';
     
     // For layers that should combine (e.g., Wetland + Flood, State + County + AHJ + Protective Species + ISO Operators + School Districts + Retail Territories), collect all visible handlers
@@ -3688,6 +3727,7 @@ const handlePopupDisplay = useCallback((feature: any, lngLat: mapboxgl.LngLat, t
     if (earthquakeHazardVisible) push(handleEarthquakeHazardClick(e));
     if (hailRiskVisible) push(handleHailRiskClick(e));
     if (landCoverVisible) push(handleLandCoverClick(e));
+    if (croplandVisible) push(handleCroplandClick(e));
     Object.entries(DATASET_WMS_LAYERS).forEach(([key, cfg]) => {
       if (map.getLayer(cfg.layerId) && map.getLayoutProperty(cfg.layerId, 'visibility') !== 'none') {
         push(handleDatasetWmsClick(e, key));
@@ -3697,7 +3737,7 @@ const handlePopupDisplay = useCallback((feature: any, lngLat: mapboxgl.LngLat, t
     if (tasks.length > 0) {
       await Promise.allSettled(tasks);
     }
-  }, [map, handleBroadbandClick, handleISOoperatorsClick, handleStatesClick, handleCountiesClick, handleSchoolDistrictsClick, handleRetailTerritoriesClick, handleDistributionNetworkCoverageClick, handleEndangeredSpeciesRangeClick, handleFloodlandsClick, handleFederalWetlandClick, handleStateWetlandClick, handleWaterBodiesClick, handleNCEDClick, handleSentimentAnalysisClick, handleCsaBessClick, handleCsaDcClick, handleCsaSolarClick, handleCriticalHabitatClick, handleEnergyCommunity, handlePersistentPovertyCounty, handleCejstEnergy, handleCategory1Eligibility, handleOpportunityZonesClick, handleHailRiskClick, handleLandCoverClick, handleDatasetWmsClick]);
+  }, [map, handleBroadbandClick, handleISOoperatorsClick, handleStatesClick, handleCountiesClick, handleSchoolDistrictsClick, handleRetailTerritoriesClick, handleDistributionNetworkCoverageClick, handleEndangeredSpeciesRangeClick, handleFloodlandsClick, handleFederalWetlandClick, handleStateWetlandClick, handleWaterBodiesClick, handleNCEDClick, handleSentimentAnalysisClick, handleCsaBessClick, handleCsaDcClick, handleCsaSolarClick, handleCriticalHabitatClick, handleEnergyCommunity, handlePersistentPovertyCounty, handleCejstEnergy, handleCategory1Eligibility, handleOpportunityZonesClick, handleHailRiskClick, handleLandCoverClick, handleCroplandClick, handleDatasetWmsClick]);
 
   const handleLayerToggle = useCallback(async (layerName: keyof LayerState) => {
     if (!map || !isMounted.current) return;
@@ -4261,7 +4301,7 @@ const handlePopupDisplay = useCallback((feature: any, lngLat: mapboxgl.LngLat, t
                   map.on('mouseleave', layerId, handleMouseLeave);
               }
             });
-          } else if (layerName === 'nced' || layerName === 'sentimentAnalysis' || layerName === 'csaBess' || layerName === 'csaDc' || layerName === 'csaSolar' || layerName === 'stateWetland' || layerName === 'wetland' || layerName === 'waterBodies' || layerName === 'flood' || layerName === 'criticalHabitat' || layerName === 'schoolDistrict' || layerName === 'retailServiceTerritories' || layerName === 'distributionNetworkCoverage' || layerName === 'energyCommunity' || layerName === 'persistentPovertyCounty' || layerName === 'cejstEnergy' || layerName === 'category1Eligibility' || layerName === 'states' || layerName === 'counties' || layerName === 'isoOperator' || layerName === 'authorityHavingJurisdiction' || layerName==='broadband' || layerName==='opportunityZones' || layerName==='nationalRiskIndex' || layerName==='earthquakeHazard' || layerName==='hailRisk' || layerName==='landCover' || layerName === 'ipac' || layerName in DATASET_WMS_LAYERS) {
+          } else if (layerName === 'nced' || layerName === 'sentimentAnalysis' || layerName === 'csaBess' || layerName === 'csaDc' || layerName === 'csaSolar' || layerName === 'stateWetland' || layerName === 'wetland' || layerName === 'waterBodies' || layerName === 'flood' || layerName === 'criticalHabitat' || layerName === 'schoolDistrict' || layerName === 'retailServiceTerritories' || layerName === 'distributionNetworkCoverage' || layerName === 'energyCommunity' || layerName === 'persistentPovertyCounty' || layerName === 'cejstEnergy' || layerName === 'category1Eligibility' || layerName === 'states' || layerName === 'counties' || layerName === 'isoOperator' || layerName === 'authorityHavingJurisdiction' || layerName==='broadband' || layerName==='opportunityZones' || layerName==='nationalRiskIndex' || layerName==='earthquakeHazard' || layerName==='hailRisk' || layerName==='landCover' || layerName==='cropland' || layerName === 'ipac' || layerName in DATASET_WMS_LAYERS) {
             // For raster layers, use consolidated handler
             map.off('click', handleRasterLayerClick);
             map.on('click', handleRasterLayerClick);
@@ -4590,7 +4630,7 @@ const handlePopupDisplay = useCallback((feature: any, lngLat: mapboxgl.LngLat, t
             if (map.getLayer('parcels-fill')) {
               map.off('click', 'parcels-fill', handleParcelClick);
             }
-          } else if (layerName === 'nced' || layerName === 'sentimentAnalysis' || layerName === 'csaBess' || layerName === 'csaDc' || layerName === 'csaSolar' || layerName === 'stateWetland' || layerName === 'wetland' || layerName === 'waterBodies' || layerName === 'flood' || layerName === 'criticalHabitat' || layerName === 'schoolDistrict' || layerName === 'retailServiceTerritories' || layerName === 'distributionNetworkCoverage' || layerName === 'energyCommunity' || layerName === 'persistentPovertyCounty' || layerName === 'cejstEnergy' || layerName === 'category1Eligibility' || layerName === 'states' || layerName === 'counties' || layerName === 'isoOperator' || layerName === 'broadband' || layerName==='opportunityZones' || layerName==='nationalRiskIndex' || layerName==='earthquakeHazard' || layerName==='hailRisk' || layerName==='landCover' || layerName === 'ipac' || layerName in DATASET_WMS_LAYERS) {
+          } else if (layerName === 'nced' || layerName === 'sentimentAnalysis' || layerName === 'csaBess' || layerName === 'csaDc' || layerName === 'csaSolar' || layerName === 'stateWetland' || layerName === 'wetland' || layerName === 'waterBodies' || layerName === 'flood' || layerName === 'criticalHabitat' || layerName === 'schoolDistrict' || layerName === 'retailServiceTerritories' || layerName === 'distributionNetworkCoverage' || layerName === 'energyCommunity' || layerName === 'persistentPovertyCounty' || layerName === 'cejstEnergy' || layerName === 'category1Eligibility' || layerName === 'states' || layerName === 'counties' || layerName === 'isoOperator' || layerName === 'broadband' || layerName==='opportunityZones' || layerName==='nationalRiskIndex' || layerName==='earthquakeHazard' || layerName==='hailRisk' || layerName==='landCover' || layerName==='cropland' || layerName === 'ipac' || layerName in DATASET_WMS_LAYERS) {
             // For raster layers, only remove consolidated handler if no other raster layers are active
             const otherRasterLayersActive = 
               (layerName !== 'nced' && layerStates.nced) ||
@@ -4619,6 +4659,7 @@ const handlePopupDisplay = useCallback((feature: any, lngLat: mapboxgl.LngLat, t
               (layerName !== 'earthquakeHazard' && (layerStates as any).earthquakeHazard) ||
               (layerName !== 'hailRisk' && (layerStates as any).hailRisk) ||
               (layerName !== 'landCover' && (layerStates as any).landCover) ||
+              (layerName !== 'cropland' && (layerStates as any).cropland) ||
               (layerName !== 'ipac' && layerStates.ipac) ||
               Object.keys(DATASET_WMS_LAYERS).some((k) => k !== layerName && (layerStates as any)[k]);
 

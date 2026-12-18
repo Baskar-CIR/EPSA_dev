@@ -677,6 +677,10 @@ export const SECTION_CONFIGS: SectionConfig[] = [
         id: "land-cover",
         name: "Land Cover"
       },
+      {
+        id: "cropland",
+        name: "Cropland"
+      },
       { id: "state-species", name: "State T&E Species" },
       { id: "mining", name: "Mining & Minerals" },
       { id: "oil-gas-wells", name: "Oil & Gas Wells" }

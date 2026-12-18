@@ -21,6 +21,7 @@ const ALL_EPSA_LAYERS: { key: string; label: string; source: string; swatch: Swa
   { key: "waterBodies", label: "Waterbodies (NHD)", source: "USGS NHD", swatch: { kind: "fill", color: "#0E7490", fill: "#7DD3E8" } },
   { key: "flood", label: "FEMA Flood Hazard Zones", source: "FEMA NFHL", swatch: { kind: "fill", color: "#1F78B4", fill: "#A6CEE3" } },
   { key: "landCover", label: "Land Cover (NLCD)", source: "USGS / MRLC NLCD", swatch: { kind: "fill", color: "#7F7F7F", fill: "#D9C38C" } },
+  { key: "cropland", label: "Cropland (CDL)", source: "USDA NASS Cropland Data Layer", swatch: { kind: "fill", color: "#FFD300", fill: "#267000" } },
   { key: "treeCanopyCover", label: "Tree Canopy Cover", source: "USFS / NLCD Tree Canopy", swatch: { kind: "fill", color: "#1B5E20", fill: "#66BB6A" } },
   { key: "usgsTopo", label: "USGS Topographic Map", source: "USGS The National Map", swatch: { kind: "line", color: "#A0522D", fill: null } },
   { key: "hillshade", label: "Hillshade", source: "USGS 3DEP", swatch: { kind: "fill", color: "#616161", fill: "#BDBDBD" } },

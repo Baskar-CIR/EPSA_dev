@@ -79,6 +79,7 @@ TABBED_SCREENSHOT_KEYS: List[Tuple[str, str, str]] = [
     ("environmental_due_diligence", "archaeological-state", "archaeological-state"),
     ("environmental_due_diligence", "conservation", "conservation"),
     ("environmental_due_diligence", "land-cover", "land-cover"),
+    ("environmental_due_diligence", "cropland", "cropland"),
     ("environmental_due_diligence", "state-species", "state-species"),
     ("environmental_due_diligence", "mining", "mining"),
     ("environmental_due_diligence", "oil-gas-wells", "oil-gas-wells"),

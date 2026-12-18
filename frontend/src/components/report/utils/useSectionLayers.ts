@@ -17,6 +17,7 @@ import { processFederalWetlandProperties } from '@/components/map/popup/FederalW
 import { processStateWetlandProperties } from '@/components/map/popup/StateWetlandPopup';
 import { processFloodlandProperties } from '@/components/map/popup/FloodlandPopup';
 import { processLandCoverProperties } from '@/components/map/popup/LandCoverPopup';
+import { processCroplandProperties } from '@/components/map/popup/CroplandPopup';
 import { processCriticalHabitatProperties } from '@/components/map/popup/CriticalHabitatPopup';
 import { processArchaeologicalProperties } from '@/components/map/popup/ArchaeologicalPlacesPopup';
 import { processNCEDProperties } from '@/components/map/popup/NCEDPopup';
@@ -59,6 +60,7 @@ const REPORT_POPUP_FORMATTERS: Array<[string, PopupFormatter]> = [
   ['state-wetlands-fill', { title: () => 'State Wetland', process: processStateWetlandProperties }],
   ['fema-fill', { title: () => 'Flood Zone', process: processFloodlandProperties }],
   ['land-cover-fill', { title: () => 'Land Cover', process: processLandCoverProperties }],
+  ['cropland-fill', { title: () => 'Cropland', process: processCroplandProperties }],
   ['te-species-fill', { title: () => 'Critical Habitat', process: processCriticalHabitatProperties }],
   ['archaeological-', {
     title: (p) => (p.constraintType === 'state_historic_site' ? 'State Historic Site' : 'Historic / Archaeological Site'),
@@ -119,7 +121,7 @@ const REPORT_POPUP_FORMATTERS: Array<[string, PopupFormatter]> = [
 
 /** Layers that had no popup on the report map: one map-level hover covers whichever are drawn. */
 const ADDED_POPUP_LAYERS = [
-  'federal-wetlands-fill', 'state-wetlands-fill', 'fema-fill', 'land-cover-fill', 'te-species-fill',
+  'federal-wetlands-fill', 'state-wetlands-fill', 'fema-fill', 'land-cover-fill', 'cropland-fill', 'te-species-fill',
   'archaeological-fill', 'archaeological-points', 'conservation-fill', 'conservation-points',
   'env-dataset-fill', 'env-dataset-points', 'notice-points-circle', 'notice-airports-circle',
   'protected-species-analysis-fill', 'service-territories-fill', 'soil-fill', 'financial-incentives-fill',
@@ -618,6 +620,8 @@ export const useSectionLayers = ({
       'wetlands-fill',
       'federal-wetlands-fill',
       'land-cover-fill',
+      'cropland-fill',
+      'cropland-layer',
       'state-wetlands-fill',
       'fema-fill',
       'te-species-buffer', 'te-species-fill', 'te-species-outline',
@@ -673,7 +677,7 @@ export const useSectionLayers = ({
       'battery-layout-cores-source', 'battery-layout-roads-source', 'battery-layout-fence-source',
       'service-territories-source', 'infra-distribution-1mi', 'distribution-circle-1mi',
       'infra-transmission-5mi', 'transmission-circle-5mi', 'infra-substations-5mi', 'substations-circle-5mi','substations-buffer-source',
-      'wetlands-source', 'federal-wetlands-source', 'land-cover-source', 'state-wetlands-source', 'fema-source', 'te-species-source',
+      'wetlands-source', 'federal-wetlands-source', 'land-cover-source', 'cropland-source', 'state-wetlands-source', 'fema-source', 'te-species-source',
       'protected-species-analysis-source',
       'protected-species-analysis-circle',
       'archaeological-source', 'conservation-source', 'env-dataset-source', 'soil-source',
@@ -952,6 +956,13 @@ export const useSectionLayers = ({
         }
       } else if (tabId === 'land-cover' && data?.land_cover_analysis?.features) {
         data.land_cover_analysis.features.forEach((feature: any) => {
+          if (feature.geometry) {
+            addFeatureToBounds(feature, bounds);
+            hasData = true;
+          }
+        });
+      } else if (tabId === 'cropland' && data?.cropland_analysis?.features) {
+        data.cropland_analysis.features.forEach((feature: any) => {
           if (feature.geometry) {
             addFeatureToBounds(feature, bounds);
             hasData = true;
@@ -3657,6 +3668,25 @@ export const useSectionLayers = ({
             id: 'land-cover-fill',
             type: 'fill',
             source: 'land-cover-source',
+            paint: {
+              'fill-color': ['coalesce', ['get', 'fillColor'], '#808080'],
+              'fill-opacity': ['coalesce', ['get', 'fillOpacity'], 0.85]
+            }
+          });
+        }
+        break;
+
+      case 'cropland':
+        if (data?.cropland_analysis?.features?.length > 0) {
+          const features = data.cropland_analysis.features;
+          mapInstance.addSource('cropland-source', {
+            type: 'geojson',
+            data: { type: 'FeatureCollection', features }
+          });
+          mapInstance.addLayer({
+            id: 'cropland-fill',
+            type: 'fill',
+            source: 'cropland-source',
             paint: {
               'fill-color': ['coalesce', ['get', 'fillColor'], '#808080'],
               'fill-opacity': ['coalesce', ['get', 'fillOpacity'], 0.85]

@@ -22,6 +22,7 @@ US_PANEL_GROUP_IDS = [
     "criticalHabitat",
     "protectedSpecies",
     "treeCanopyCover",
+    "cropland",
     "landCover",
     "terrainElevation",
     "electricalData",
@@ -130,6 +131,26 @@ def _us_map_nodes() -> List[MapLayerCatalogNode]:
             ],
         ),
         MapLayerCatalogNode(
+            id="cropland",
+            title="Cropland",
+            category="Environmental",
+            layerStateKeys=["cropland"],
+            tooltip="USDA NASS Cropland Data Layer showing crop types.",
+            dataSource="USDA NASS Cropland Data Layer",
+            legendItems=[
+                MapLayerLegendItem(label="Corn", color="#FFD300"),
+                MapLayerLegendItem(label="Cotton", color="#FF2626"),
+                MapLayerLegendItem(label="Rice", color="#00A8E4"),
+                MapLayerLegendItem(label="Sorghum", color="#FF9E0B"),
+                MapLayerLegendItem(label="Soybeans", color="#267000"),
+                MapLayerLegendItem(label="Other Hay/Non Alfalfa", color="#A5F28C"),
+                MapLayerLegendItem(label="Winter Wheat", color="#A57000"),
+                MapLayerLegendItem(label="Spring Wheat", color="#D8B56B"),
+                MapLayerLegendItem(label="Other Crops", color="#00AF4B"),
+                MapLayerLegendItem(label="Fallow/Idle Cropland", color="#BFBF77"),
+            ],
+        ),
+        MapLayerCatalogNode(
             id="landCover",
             title="Land Cover",
             category="Environmental",
@@ -212,5 +233,8 @@ def _us_geoserver_layers() -> Dict[str, GeoServerLayerRef]:
         "hailRisk": GeoServerLayerRef(layerStateKey="hailRisk", geoserverLayer="epsa:us_hail_risk"),
         "landCover": GeoServerLayerRef(
             layerStateKey="landCover", geoserverLayer="epsa:Annual_NLCD_LndCov_2025_CU_C1V2"
+        ),
+        "cropland": GeoServerLayerRef(
+            layerStateKey="cropland", geoserverLayer="epsa:Cropland_10m_2025_US_F"
         ),
     }

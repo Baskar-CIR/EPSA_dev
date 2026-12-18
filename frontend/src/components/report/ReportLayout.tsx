@@ -41,7 +41,6 @@ import {
   ensureHurricaneTracksLayer,
 } from "./utils/hurricaneMapUtils";
 import { energyCommunityFillColor } from "./utils/energyCommunityMapUtils";
-
 // Hide parcel overlay only for these environmental tabs
 const HIDE_OVERLAY_TABS = new Set<string>([
   "federal-wetlands",
@@ -1532,6 +1531,8 @@ function ReportLayoutInner({
         const environmentalLayers = [
           "federal-wetlands-fill",
           "land-cover-fill",
+          "cropland-fill",
+          "cropland-layer",
           "state-wetlands-fill",
           "fema-fill",
           "te-species-buffer",
@@ -1554,6 +1555,7 @@ function ReportLayoutInner({
         const environmentalSources = [
           "federal-wetlands-source",
           "land-cover-source",
+          "cropland-source",
           "state-wetlands-source",
           "fema-source",
           "te-species-source",
@@ -3809,6 +3811,27 @@ function ReportLayoutInner({
               },
             });
           }
+        } else if (tabSection.tabConfig?.id === "cropland") {
+          fitMapToAOI(mapInstance, aoiFeatures);
+          if (
+            environmentalData?.cropland_analysis?.features?.length > 0 &&
+            !reportSections["environmental_due_diligence"]?.error
+          ) {
+            features = environmentalData.cropland_analysis.features;
+            mapInstance.addSource("cropland-source", {
+              type: "geojson",
+              data: { type: "FeatureCollection", features },
+            });
+            mapInstance.addLayer({
+              id: "cropland-fill",
+              type: "fill",
+              source: "cropland-source",
+              paint: {
+                "fill-color": ["coalesce", ["get", "fillColor"], "#808080"],
+                "fill-opacity": ["coalesce", ["get", "fillOpacity"], 0.85],
+              },
+            });
+          }
         } else if (tabSection.tabConfig?.id === "fema") {
           if (
             environmentalData?.fema_analysis?.features?.length > 0 &&
@@ -5083,6 +5106,8 @@ function ReportLayoutInner({
                   "fiber-optics-labels",
                   "federal-wetlands-fill",
           "land-cover-fill",
+          "cropland-fill",
+          "cropland-layer",
                   "state-wetlands-fill",
                   "fema-fill",
                   "te-species-buffer",
@@ -5127,6 +5152,7 @@ function ReportLayoutInner({
                   "fiber-optics-source",
                   "federal-wetlands-source",
                   "land-cover-source",
+          "cropland-source",
                   "state-wetlands-source",
                   "fema-source",
                   "te-species-source",
@@ -5255,6 +5281,8 @@ function ReportLayoutInner({
                   "fiber-optics-labels",
                   "federal-wetlands-fill",
           "land-cover-fill",
+          "cropland-fill",
+          "cropland-layer",
                   "state-wetlands-fill",
                   "fema-fill",
                   "te-species-buffer",
@@ -5299,6 +5327,7 @@ function ReportLayoutInner({
                   "fiber-optics-source",
                   "federal-wetlands-source",
                   "land-cover-source",
+          "cropland-source",
                   "state-wetlands-source",
                   "fema-source",
                   "te-species-source",

@@ -991,6 +991,7 @@ def _canonical_subsection_name(name: str) -> str:
         "archaeological": "archaeological",
         "conservation": "conservation",
         "land-cover": "land-cover",
+        "cropland": "cropland",
     }
     return aliases.get(raw, raw)
 
@@ -1504,6 +1505,7 @@ def build_report_request(
                 "archaeological": "archaeologicalTableData",
                 "conservation": "conservationTableData",
                 "land-cover": "landCoverTableData",
+                "cropland": "croplandTableData",
             }
             title_map = {
                 "federal-wetlands": "Federal Wetlands",
@@ -1513,6 +1515,7 @@ def build_report_request(
                 "archaeological": "Archaeological Sites",
                 "conservation": "Conservation Easements",
                 "land-cover": "Land Cover",
+                "cropland": "Cropland",
             }
             screenshot_key_map = {
                 "federal-wetlands": ("federal-wetlands", "federal_wetlands"),
@@ -1522,6 +1525,7 @@ def build_report_request(
                 "archaeological": ("archaeological",),
                 "conservation": ("conservation",),
                 "land-cover": ("land-cover",),
+                "cropland": ("cropland",),
             }
 
             # Newer report payloads may already provide subsection list.
@@ -1575,6 +1579,7 @@ def build_report_request(
                     ("archaeological", "Archaeological Sites", ["archaeologicalTableData", "archaeological_table_data"]),
                     ("conservation", "Conservation Easements", ["conservationTableData", "conservation_table_data"]),
                     ("land-cover", "Land Cover", ["landCoverTableData", "land_cover_table_data"]),
+                    ("cropland", "Cropland", ["croplandTableData", "cropland_table_data"]),
                 ]
                 for sub_name, sub_title, candidates in subsection_defs:
                     table_rows = _get_first_list(env_src, candidates)
@@ -1673,6 +1678,18 @@ def build_report_request(
                                     )
                         elif sub_name == "land-cover":
                             block = env_src.get("land_cover_analysis")
+                            rows = block.get("classes") if isinstance(block, dict) else None
+                            if isinstance(rows, list):
+                                table_rows = [
+                                    {
+                                        "class_name": _to_str(r.get("class_name") or "-"),
+                                        "acres": f"{_safe_float(r.get('acres')):.2f}",
+                                        "percentage": f"{_safe_float(r.get('percentage')):.1f}%",
+                                    }
+                                    for r in rows if isinstance(r, dict)
+                                ]
+                        elif sub_name == "cropland":
+                            block = env_src.get("cropland_analysis")
                             rows = block.get("classes") if isinstance(block, dict) else None
                             if isinstance(rows, list):
                                 table_rows = [

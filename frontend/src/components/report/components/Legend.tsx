@@ -300,6 +300,22 @@ import { FLOOD_ZONE_REPORT_LEGEND } from '@/constants/floodZoneStyles';
             { color: '#FFFF00', label: '2-Mile Buffer Zone', isStroke: true, isDashed: true }
           ]
         };
+      case 'environmental-due-diligence-cropland':
+        return {
+          title: 'USDA Cropland',
+          items: [
+            { color: '#FFD300', label: 'Corn' },
+            { color: '#FF2626', label: 'Cotton' },
+            { color: '#00A8E4', label: 'Rice' },
+            { color: '#FF9E0B', label: 'Sorghum' },
+            { color: '#267000', label: 'Soybeans' },
+            { color: '#A5F28C', label: 'Other Hay/Non Alfalfa' },
+            { color: '#A57000', label: 'Winter Wheat' },
+            { color: '#D8B56B', label: 'Spring Wheat' },
+            { color: '#00AF4B', label: 'Other Crops' },
+            { color: '#BFBF77', label: 'Fallow/Idle Cropland' }
+          ]
+        };
       case 'environmental-due-diligence-land-cover':
         return {
           title: 'NLCD Land Cover',

@@ -1141,6 +1141,8 @@ export async function generateReport(
       const archaeologicalData = environmentalData?.archaeological_analysis;
       const femaData = environmentalData?.fema_analysis;
       const conservationData = environmentalData?.conservation_analysis;
+      const landCoverData = environmentalData?.land_cover_analysis;
+      const croplandData = environmentalData?.cropland_analysis;
       
       // Access constraint map data for percentage calculations
       const constraintSectionData = sections["constraint_map_analysis"];
@@ -1294,6 +1296,38 @@ export async function generateReport(
                 year_est: easement.properties.year_est || "-",
               })) || [],
             screenshot: screenshots["conservation"],
+          },
+          {
+            name: "land-cover",
+            title: "Land Cover",
+            environmentalData: {
+              total_acres: landCoverData?.total_acres || 0,
+              analysis_summary: landCoverData?.analysis_summary || "",
+              features_count: landCoverData?.classes?.length || 0,
+            },
+            landCoverTableData:
+              landCoverData?.classes?.map((row) => ({
+                class_name: row.class_name || "-",
+                acres: row.acres.toFixed(2),
+                percentage: row.percentage.toFixed(1) + "%",
+              })) || [],
+            screenshot: screenshots["land-cover"],
+          },
+          {
+            name: "cropland",
+            title: "Cropland",
+            environmentalData: {
+              total_acres: croplandData?.total_acres || 0,
+              analysis_summary: croplandData?.analysis_summary || "",
+              features_count: croplandData?.classes?.length || 0,
+            },
+            croplandTableData:
+              croplandData?.classes?.map((row) => ({
+                class_name: row.class_name || "-",
+                acres: row.acres.toFixed(2),
+                percentage: row.percentage.toFixed(1) + "%",
+              })) || [],
+            screenshot: screenshots["cropland"],
           },
         ],
       });

@@ -22,6 +22,7 @@ from app.services.flood_zone_style import (
     REPORT_LEGEND_ITEMS,
     flood_zone_report_color,
 )
+from app.services.cdl_analysis import CROPLAND_LEGEND_ITEMS
 from app.services.geoserver_service import geoserver_service
 
 logger = logging.getLogger(__name__)
@@ -1214,6 +1215,7 @@ LEGEND_DATA: Dict[Tuple[str, Optional[str]], Dict[str, Any]] = {
     ("environmental_due_diligence", "archaeological-state"): {"title": "State Historic Inventory", "items": [{"color": "#E53935", "label": "State Historic Property"}, {"color": "#FFD700", "label": "2-Mile Buffer Zone", "isStroke": True, "isDashed": True}]},
     ("environmental_due_diligence", "conservation"): {"title": "Conservation Easements", "items": [{"color": "#4A90E2", "label": "Conservation Easement"}, {"color": "#FFD700", "label": "2-Mile Buffer Zone", "isStroke": True, "isDashed": True}]},
     ("environmental_due_diligence", "land-cover"): {"title": "NLCD Land Cover", "items": [{"color": "#466B9F", "label": "Open Water"}, {"color": "#D1DEF8", "label": "Perennial Ice/Snow"}, {"color": "#DEC5C5", "label": "Developed, Open Space"}, {"color": "#D99282", "label": "Developed, Low Intensity"}, {"color": "#EB0000", "label": "Developed, Medium Intensity"}, {"color": "#AB0000", "label": "Developed, High Intensity"}, {"color": "#B3AC9F", "label": "Barren Land"}, {"color": "#68AB5F", "label": "Deciduous Forest"}, {"color": "#1C5F2C", "label": "Evergreen Forest"}, {"color": "#B5C58F", "label": "Mixed Forest"}, {"color": "#CCB879", "label": "Shrub/Scrub"}, {"color": "#DFDFC2", "label": "Grassland/Herbaceous"}, {"color": "#DCD939", "label": "Pasture/Hay"}, {"color": "#AB6C28", "label": "Cultivated Crops"}, {"color": "#B8D9EB", "label": "Woody Wetlands"}, {"color": "#6C9FB8", "label": "Emergent Herbaceous Wetlands"}]},
+    ("environmental_due_diligence", "cropland"): {"title": "USDA Cropland", "items": CROPLAND_LEGEND_ITEMS},
     ("soil_survey", "soil-analysis"): {"title": "Soil Map Units", "items": [{"color": "#FFA500", "label": "Map Unit Boundaries", "isStroke": True}]},
     ("soil_survey", "corrosivity"): {"title": "Corrosivity Potential", "items": [{"color": "#FF0000", "label": "High"}, {"color": "#FFFF00", "label": "Moderate"}, {"color": "#00FF00", "label": "Low"}, {"color": "#cccccc", "label": "Not rated or not available"}]},
     ("soil_survey", "ph"): {"title": "Soil pH (1:1 H2O)", "items": [{"color": "#FF0000", "label": "< 3.5 (Ultra acid)"}, {"color": "#FF8000", "label": "3.5-4.5"}, {"color": "#FFA500", "label": "4.5-5.1"}, {"color": "#FFD700", "label": "5.1-5.6"}, {"color": "#FFFF00", "label": "5.6-6.1"}, {"color": "#ADFF2F", "label": "6.1-6.6"}, {"color": "#00FF00", "label": "6.6-7.4"}, {"color": "#00FFFF", "label": "7.4-7.9"}, {"color": "#0080FF", "label": "7.9-8.5"}, {"color": "#0000FF", "label": "8.5-9.1"}, {"color": "#8000FF", "label": ">= 9.1"}, {"color": "#FFFFFF", "label": "Not rated or not available"}]},
@@ -1512,6 +1514,16 @@ def build_map_config(
             }
             layers.append({"data": overlay, "paint": wetland_paint, "symbol": wetland_symbol})
     elif section_id == "environmental_due_diligence" and tab_id == "land-cover":
+        overlay = _extract_generic_overlay(section_id, data, tab_id)
+        if overlay and overlay.get("features"):
+            layers.append({
+                "data": overlay,
+                "paint": {
+                    "fill-color": ["coalesce", ["get", "fillColor"], "#808080"],
+                    "fill-opacity": ["coalesce", ["get", "fillOpacity"], 0.85],
+                },
+            })
+    elif section_id == "environmental_due_diligence" and tab_id == "cropland":
         overlay = _extract_generic_overlay(section_id, data, tab_id)
         if overlay and overlay.get("features"):
             layers.append({
@@ -2486,6 +2498,7 @@ def _extract_generic_overlay(
             "archaeological-state": "archaeological_analysis",
             "conservation": "conservation_analysis",
             "land-cover": "land_cover_analysis",
+            "cropland": "cropland_analysis",
         }
         key = key_map.get(tab_id) or "wetlands_analysis"
         analysis = data.get(key) or data.get("wetlands_analysis")

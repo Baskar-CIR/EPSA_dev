@@ -46,6 +46,7 @@ EXPECTED_US_TABLES = {
     ("environmental_due_diligence", "wetland"): "public.wetland",
     ("environmental_due_diligence", "state_wetlands"): "public.state_wetlands",
     ("environmental_due_diligence", "land_cover"): "public.land_cover",
+    ("environmental_due_diligence", "crop_land"): "public.crop_land",
     ("protected_species_analysis", "critical_habitat"): "public.critical_habitat",
     ("powerplants", "powerplant"): "public.us_powerplant",
     ("gas_pipelines", "pipelines"): "public.us_pipelines",

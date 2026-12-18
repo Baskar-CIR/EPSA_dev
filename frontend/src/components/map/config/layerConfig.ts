@@ -472,6 +472,40 @@ export const LAYER_CONFIGS: Record<string, LayerConfig> = {
       }
     ]
   },
+  cropland: {
+    id: 'cropland',
+    source: {
+      type: 'raster',
+      tiles: [
+        `${GEOSERVER_URL}/wms`
+        + '?SERVICE=WMS'
+        + '&REQUEST=GetMap'
+        + '&VERSION=1.1.0'
+        + '&LAYERS=epsa:Cropland_10m_2025_US_F'
+        + '&STYLES=epsa:us%20cropland%20data'
+        + '&FORMAT=image/png'
+        + '&TRANSPARENT=true'
+        + '&WIDTH=512'
+        + '&HEIGHT=512'
+        + '&SRS=EPSG:3857'
+        + '&BBOX={bbox-epsg-3857}'
+      ],
+      tileSize: 512,
+      minzoom: 0,
+      maxzoom: 18,
+      attribution: 'Cropland © USDA NASS Cropland Data Layer'
+    },
+    layers: [
+      {
+        id: 'cropland-layer',
+        type: 'raster',
+        source: 'cropland',
+        paint: {
+          'raster-opacity': 0.75
+        }
+      }
+    ]
+  },
   stateWetland: {
     id: 'state-wetland',
     source: {

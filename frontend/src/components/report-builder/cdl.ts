@@ -112,6 +112,48 @@ export function cdlImageUrl(year: number, bbox: string, width: number, height: n
 /** Map tiles for a CDL layer. */
 export const cdlTiles = (year: number) => cdlImageUrl(year, "{bbox-epsg-3857}", 512, 512);
 
+/** Map popup years only: the latest published year, then the next year when it exists. */
+export function croplandPopupYears(latest = CDL_YEAR): number[] {
+  return [latest, latest + 1];
+}
+
+/** Crop class at a lon/lat, from the public CDL service. Null when the pixel is empty. */
+export async function identifyCdl(lng: number, lat: number, year = CDL_YEAR): Promise<number | null> {
+  const params = new URLSearchParams({
+    geometry: JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }),
+    geometryType: "esriGeometryPoint",
+    mosaicRule: JSON.stringify({ where: `Year=${year}` }),
+    returnGeometry: "false",
+    returnCatalogItems: "false",
+    f: "json",
+  });
+  const response = await fetch(`${SERVICE}/identify?${params}`);
+  if (!response.ok) throw new Error(`CDL identify failed: ${response.status}`);
+  const data = await response.json();
+  const raw = data?.value ?? data?.properties?.Values?.[0];
+  const code = Number(raw);
+  return Number.isFinite(code) && code > 0 ? code : null;
+}
+
+/** Crop code at one point for each year. Years with no pixel are left out. */
+export async function identifyCdlYears(
+  lng: number,
+  lat: number,
+  years = croplandPopupYears(),
+): Promise<Array<{ year: number; code: number }>> {
+  const rows = await Promise.all(
+    years.map(async (year) => {
+      try {
+        const code = await identifyCdl(lng, lat, year);
+        return code == null ? null : { year, code };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return rows.filter((row): row is { year: number; code: number } => row != null);
+}
+
 const LABELS = new Set(CDL_CLASSES.map((c) => c.label));
 const COLORS = new Set(CDL_CLASSES.map((c) => c.color));
 /** A legend row that came from the CDL (kept while a new lookup runs). */

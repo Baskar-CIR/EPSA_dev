@@ -42,12 +42,11 @@ PACK_GROUP_IDS: Dict[str, str] = {
     MARKET_INTELLIGENCE_PACK: "G3",
 }
 
-# Layers advertised per pack, as counted in the A3 Plan Matrix. Explorer counts 22
-# against the 20 keys in PACK_LAYER_KEYS below: two of its catalog rows have no
-# state key, so they ship with the pack but have no checkbox of their own.
+# Layers advertised per pack. Explorer lists 23: 21 gateable keys (including
+# cropland) plus two catalog rows that have no checkbox of their own.
 PACK_LAYER_COUNTS: Dict[str, int] = {
     FREE_PACK: 3,
-    EXPLORER_PACK: 22,
+    EXPLORER_PACK: 23,
     INFRASTRUCTURE_PACK: 29,
     MARKET_INTELLIGENCE_PACK: 16,
 }
@@ -144,6 +143,7 @@ PACK_LAYER_KEYS: Dict[str, Tuple[str, ...]] = {
         "ipac",
         "stateEndangeredSpecies",
         "treeCanopyCover",
+        "cropland",
         "landCover",
         "soilData",
     ),
@@ -228,6 +228,7 @@ GEOSERVER_LAYER_PACK: Dict[str, str] = {
     "endangered_species_range": EXPLORER_PACK,
     "us_s_critical_hab_threatened_species": EXPLORER_PACK,
     "Annual_NLCD_LndCov_2025_CU_C1V2": EXPLORER_PACK,
+    "Cropland_10m_2025_US_F": EXPLORER_PACK,
     "nlcd_tcc_conus_wgs84": EXPLORER_PACK,
     "soil_database": EXPLORER_PACK,
     # Infrastructure

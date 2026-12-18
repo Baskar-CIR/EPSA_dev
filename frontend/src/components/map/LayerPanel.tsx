@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { LandPlot, X, MapPinHouse, Waves, Bird, Zap, Mountain, Map, Factory, Trees, Flame, Wifi, HandCoins, Server, Sun, Turtle, BatteryCharging, Database, Pickaxe, Gem, Droplet, Wind } from 'lucide-react';
+import { LandPlot, Wheat, X, MapPinHouse, Waves, Bird, Zap, Mountain, Map, Factory, Trees, Flame, Wifi, HandCoins, Server, Sun, Turtle, BatteryCharging, Database, Pickaxe, Gem, Droplet, Wind } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -67,6 +67,7 @@ export const LayerPanel = ({ isOpen, onClose, map, layerStates: propLayerStates,
       'proposed-critical-habitat-layer',
       'tree-canopy-cover-layer',
       'land-cover-layer',
+      'cropland-layer',
       'hillshade-layer',
       'contours-layer',
       'slope-map-layer',
@@ -249,7 +250,7 @@ export const LayerPanel = ({ isOpen, onClose, map, layerStates: propLayerStates,
                   <LayerInfoContent
                     title="Explorer Pack"
                     legendItems={[]}
-                    dataSource="22 layers - Boundaries, environment, terrain and soil."
+                    dataSource="23 layers - Boundaries, environment, terrain and soil."
                   />
                 }
                 checked={false}
@@ -422,6 +423,18 @@ export const LayerPanel = ({ isOpen, onClose, map, layerStates: propLayerStates,
                 </ul>
               )}
 
+              {!isSearching && (
+              <LayerItem
+                icon={<Wheat className="w-4 h-4" />}
+                label="Environmental"
+                tooltipText="Environmental layers."
+                popoverContent={"Environmental map layers."}
+                checked={false}
+                onCheckedChange={() => {}}
+                hideCheckbox
+              />
+              )}
+
               {(!isSearching || labelMatches("Flood Hazard Zones")) && (
               <LayerItem
                 icon={<Waves className="w-4 h-4 rotate-180" />}
@@ -560,6 +573,33 @@ export const LayerPanel = ({ isOpen, onClose, map, layerStates: propLayerStates,
                 }
                 checked={layerStates.treeCanopyCover}
                 onCheckedChange={() => handleLayerToggle('treeCanopyCover')}
+              />)}
+
+              {(!isSearching || labelMatches("Cropland")) && (
+              <LayerItem
+                icon={<Wheat className="w-4 h-4" />}
+                label="Cropland"
+                tooltipText="USDA NASS Cropland Data Layer showing crop types across the United States."
+                popoverContent={
+                  <LayerInfoContent
+                    title="Cropland Layer Info"
+                    legendItems={[
+                      { color: '#FFD300', label: 'Corn' },
+                      { color: '#FF2626', label: 'Cotton' },
+                      { color: '#00A8E4', label: 'Rice' },
+                      { color: '#FF9E0B', label: 'Sorghum' },
+                      { color: '#267000', label: 'Soybeans' },
+                      { color: '#A5F28C', label: 'Other Hay/Non Alfalfa' },
+                      { color: '#A57000', label: 'Winter Wheat' },
+                      { color: '#D8B56B', label: 'Spring Wheat' },
+                      { color: '#00AF4B', label: 'Other Crops' },
+                      { color: '#BFBF77', label: 'Fallow/Idle Cropland' }
+                    ]}
+                    dataSource="USDA NASS Cropland Data Layer"
+                  />
+                }
+                checked={layerStates.cropland}
+                onCheckedChange={() => handleLayerToggle('cropland')}
               />)}
 
               {(!isSearching || labelMatches("Land Cover")) && (
