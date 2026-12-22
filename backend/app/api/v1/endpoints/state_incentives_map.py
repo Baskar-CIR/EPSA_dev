@@ -1,5 +1,6 @@
 """Authenticated APIs for the State Energy Incentives map layer."""
 
+import asyncio
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -9,11 +10,13 @@ from sqlalchemy.orm import Session
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.models.user import User
+from app.services.cache_service import cache_service
 from app.services.logging_service import log_api_request
 from app.services.state_incentives_map import (
     StateIncentivesParamError,
     fetch_incentives_geojson,
     fetch_state_programs,
+    incentives_table,
     normalize_state_code,
     resolve_technologies,
 )
@@ -22,6 +25,9 @@ router = APIRouter()
 
 # The map-panel key of this layer; it belongs to the Market Intelligence pack.
 INCENTIVES_LAYER_KEY = "incentives"
+
+# The polygons and counts are the same for every user and only change when the table is reloaded.
+GEOJSON_CACHE_TTL_SECONDS = 60 * 60
 
 
 def incentives_pack_user(current_user: User = Depends(get_current_user)) -> User:
@@ -74,6 +80,21 @@ def _technologies(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _cached_incentives_geojson(db: Session, technologies: List[str]) -> Dict[str, Any]:
+    """The map GeoJSON for one technology set, from the cache when possible. Blocking: run in a thread.
+
+    ``technologies`` is already in canonical order, and the table name is part of the key,
+    so switching to a newer table does not serve the old one's counts.
+    """
+    key = cache_service.generate_key("state_incentives_geojson", incentives_table(), *technologies)
+    cached = cache_service.get(key)
+    if cached is not None:
+        return cached
+    geojson = fetch_incentives_geojson(db, technologies)
+    cache_service.set(key, geojson, ttl=GEOJSON_CACHE_TTL_SECONDS)
+    return geojson
+
+
 @router.get("/map/geojson")
 @log_api_request("GET", "/api/v1/state-incentives/map/geojson")
 async def get_incentives_geojson(
@@ -84,7 +105,9 @@ async def get_incentives_geojson(
     current_user: User = Depends(incentives_pack_user),
 ):
     del current_user
-    return fetch_incentives_geojson(db, _technologies(technology, project_type, project_components))
+    technologies = _technologies(technology, project_type, project_components)
+    # In a thread: the query simplifies every state polygon and would block the event loop.
+    return await asyncio.to_thread(_cached_incentives_geojson, db, technologies)
 
 
 @router.get("/map/programs", response_model=StatePrograms)
@@ -103,4 +126,4 @@ async def get_state_programs(
         state_code = normalize_state_code(state)
     except StateIncentivesParamError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return fetch_state_programs(db, state_code, technologies)
+    return await asyncio.to_thread(fetch_state_programs, db, state_code, technologies)

@@ -3,9 +3,10 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 
 const apiGet = vi.fn();
 vi.mock('@/lib/api', () => ({ apiClient: { get: (...a: unknown[]) => apiGet(...a) } }));
+vi.mock('@/lib/firebase', () => ({ auth: { currentUser: { uid: 'user-a' } } }));
 
 import { StateIncentivesLargePopup } from '@/components/map/popup/StateIncentivesLargePopup';
-import { clearStateProgramsCache, programsForTechnology, type StatePrograms } from '@/components/map/stateIncentives';
+import { clearIncentivesCache, programsForTechnology, type StatePrograms } from '@/components/map/stateIncentives';
 
 const program = (name: string, technology: string) => ({
   name, technology, incentive_type: null, status: null, website: null, columns: {}, raw_data: {},
@@ -32,7 +33,7 @@ describe('State Incentives popup Solar/BESS switch', () => {
   afterEach(cleanup);
 
   beforeEach(() => {
-    clearStateProgramsCache();
+    clearIncentivesCache();
     apiGet.mockReset();
     apiGet.mockResolvedValue({ data: colorado });
   });

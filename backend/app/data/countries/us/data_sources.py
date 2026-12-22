@@ -113,6 +113,7 @@ def us_section_data_sources() -> Dict[str, SectionDataSourceConfig]:
                 "energy_community": "public.energy_community",
                 "opportunity_zones": "public.opportunity_zones",
                 "ec_lic": "public.ec_lic",
+                "state_incentives": "public.statewise_energy_incentives",
             }
         ),
         "permitting": SectionDataSourceConfig(

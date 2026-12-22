@@ -2,7 +2,8 @@
 
 Geometry comes from the permitting ``state_boundary`` table (resolved through
 ``section_data_source_resolver``, like ``report_builder/boundaries.py``); attributes
-come from ``statewise_energy_incentives_261125``, joined on ``state_name = name``.
+come from the financial_incentives ``state_incentives`` table (resolved the same way),
+joined on ``state_name = name``.
 
 The incentives table holds one row per program per technology, so every count here
 is a count of distinct programs (``raw_data->>'program_id'``, falling back to the
@@ -26,8 +27,6 @@ from app.services.project_types import project_types
 from app.services.section_data_source_resolver import assert_safe_qualified_table, section_data_source_resolver
 
 logger = logging.getLogger(__name__)
-
-INCENTIVES_TABLE = assert_safe_qualified_table("public.statewise_energy_incentives_261125")
 
 # Allow-list: API value -> value stored in the "Technology" column.
 TECHNOLOGY_VALUES = {"solar": "Solar", "bess": "BESS"}
@@ -118,6 +117,11 @@ def _state_table(country_code: str = "US") -> str:
     return assert_safe_qualified_table(table)
 
 
+def incentives_table(country_code: str = "US") -> str:
+    table = section_data_source_resolver.get_table_sync(country_code, "financial_incentives", "state_incentives")
+    return assert_safe_qualified_table(table)
+
+
 def resolve_report_state(db: Session, value: Any) -> Optional[Dict[str, str]]:
     """``{"state_code", "state_name"}`` for a project location's state, or None when unknown.
 
@@ -157,7 +161,7 @@ def fetch_incentives_geojson(db: Session, technologies: List[str]) -> Dict[str, 
         WITH agg AS (
           SELECT state_name,
                  count(DISTINCT COALESCE(raw_data->>'program_id', "Name"))::int AS incentive_count
-          FROM {INCENTIVES_TABLE}
+          FROM {incentives_table()}
           WHERE state_name IS NOT NULL
             AND cardinality(CAST(:techs AS text[])) > 0
             AND ("Technology" IS NULL OR "Technology" = ANY(CAST(:techs AS text[])))
@@ -250,7 +254,7 @@ def fetch_state_programs(db: Session, state_code: str, technologies: List[str]) 
                to_jsonb(i) - 'state_name' - 'raw_data' AS columns,
                i.raw_data AS raw_data
         FROM {state_table} b
-        JOIN {INCENTIVES_TABLE} i ON i.state_name = b.name
+        JOIN {incentives_table()} i ON i.state_name = b.name
         WHERE UPPER(b.state_code) = :state
           AND cardinality(CAST(:techs AS text[])) > 0
           AND (i."Technology" IS NULL OR i."Technology" = ANY(CAST(:techs AS text[])))
@@ -330,7 +334,7 @@ def fetch_report_state_geojson(db: Session, state_code: str, technologies: List[
         SELECT b.name, b.state_code,
                ST_AsGeoJSON(ST_SimplifyPreserveTopology(b.geometry, :tol), :decimals) AS geojson,
                (SELECT count(DISTINCT COALESCE(i.raw_data->>'program_id', i."Name"))::int
-                  FROM {INCENTIVES_TABLE} i
+                  FROM {incentives_table()} i
                  WHERE i.state_name = b.name
                    AND cardinality(CAST(:techs AS text[])) > 0
                    AND (i."Technology" IS NULL OR i."Technology" = ANY(CAST(:techs AS text[])))) AS incentive_count

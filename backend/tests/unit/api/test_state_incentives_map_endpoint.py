@@ -3,6 +3,7 @@
 Anonymous / bad-token refusal for both routes is also covered by
 tests/unit/api/authz/test_authz_anonymous.py through route_registry.py.
 """
+import threading
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -13,7 +14,18 @@ from app.api.v1.endpoints import state_incentives_map as endpoint
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core import layer_packs as lp
+from app.services.cache_service import LRUCache, CacheService
 from app.services.layer_pack_service import layer_pack_service
+
+
+@pytest.fixture(autouse=True)
+def geojson_cache(monkeypatch):
+    """A fresh in-memory cache per test: no Redis, and nothing carried over between tests."""
+    cache = CacheService.__new__(CacheService)
+    cache.redis_client, cache.redis_available, cache.default_ttl = None, False, 3600
+    cache.fallback_cache = LRUCache()
+    monkeypatch.setattr(endpoint, "cache_service", cache)
+    return cache
 
 
 @pytest.fixture
@@ -73,6 +85,48 @@ def test_geojson_uses_project_type(client):
         )
     assert response.status_code == 200
     assert fetch.call_args.args[1] == ["bess"]
+
+
+def test_geojson_is_cached_per_technology_set(client):
+    url = "/api/v1/state-incentives/map/geojson"
+    with patch.object(endpoint, "fetch_incentives_geojson",
+                      side_effect=lambda _db, techs: {"features": [], "technologies": techs}) as fetch:
+        first = client.get(url, params=[("technology", "solar"), ("technology", "bess")])
+        again = client.get(url, params=[("technology", "bess"), ("technology", "solar")])
+        assert fetch.call_count == 1
+        solar = client.get(url, params={"technology": "solar"})
+        assert fetch.call_count == 2
+    assert first.json() == again.json() == {"features": [], "technologies": ["solar", "bess"]}
+    assert solar.json()["technologies"] == ["solar"]
+
+
+def test_a_failed_geojson_query_is_not_cached(client):
+    url = "/api/v1/state-incentives/map/geojson?technology=solar"
+    with patch.object(endpoint, "fetch_incentives_geojson", side_effect=[RuntimeError("db down"), {"features": []}]):
+        with pytest.raises(RuntimeError):
+            client.get(url)
+        assert client.get(url).json() == {"features": []}
+
+
+def test_a_cached_geojson_is_still_refused_without_the_pack(app, client):
+    url = "/api/v1/state-incentives/map/geojson?technology=solar"
+    with patch.object(endpoint, "fetch_incentives_geojson", return_value={"features": []}):
+        assert client.get(url).status_code == 200
+    with patch.object(layer_pack_service, "denied_packs_for_layer_keys", return_value=["market_intelligence"]):
+        assert client.get(url).status_code == 403
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route, fetch_name, kwargs", [
+    ("get_incentives_geojson", "fetch_incentives_geojson", {}),
+    ("get_state_programs", "fetch_state_programs", {"state": "TX"}),
+])
+async def test_queries_run_off_the_event_loop(route, fetch_name, kwargs):
+    ran_in = []
+    with patch.object(endpoint, fetch_name, side_effect=lambda *_: ran_in.append(threading.get_ident()) or {}):
+        await getattr(endpoint, route)(technology=["solar"], project_type=None, project_components=None,
+                                       db=MagicMock(), current_user=MagicMock(), **kwargs)
+    assert ran_in and ran_in[0] != threading.get_ident()
 
 
 @pytest.mark.parametrize("query", ["technology=wind", "", "technology=solar%27--"])

@@ -5,6 +5,7 @@ import { doc, getDoc, getFirestore } from 'firebase/firestore';
 import { analyticsService } from '@/services/analytics';
 import { api } from '@/lib/api';
 import { prefetchEntitlementsMe, clearEntitlementsCache } from '@/lib/entitlements';
+import { clearIncentivesCache } from '@/components/map/stateIncentives';
 import * as Sentry from '@sentry/react'
 
 const TEMP_UNVERIFIED_SESSION_KEY = "epsa_allow_unverified_session";
@@ -207,6 +208,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUserRole(null);
         setOrganizationId(null);
         clearEntitlementsCache();
+        clearIncentivesCache();
         localStorage.removeItem('token');
         analyticsService.clearUser();
         try { Sentry.setUser(null as any); } catch {}
