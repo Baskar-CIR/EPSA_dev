@@ -145,9 +145,11 @@ export const EnvironmentalDueDiligence: React.FC = () => {
           <TabsTrigger value="land-cover" className="flex-1 px-1 py-1 text-sm">
             Land Cover
           </TabsTrigger>
-          <TabsTrigger value="cropland" className="flex-1 px-1 py-1 text-sm">
-            Cropland
-          </TabsTrigger>
+          {croplandData && (
+            <TabsTrigger value="cropland" className="flex-1 px-1 py-1 text-sm">
+              Cropland
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="federal-wetlands" className="mt-4">
@@ -787,9 +789,10 @@ export const EnvironmentalDueDiligence: React.FC = () => {
           </div>
         </TabsContent>
 
+        {croplandData && (
         <TabsContent value="cropland" className="mt-4">
           <div className="space-y-4">
-            {croplandData?.error ? (
+            {croplandData.error ? (
               <ErrorDisplay error={croplandData.error} />
             ) : (
               <>
@@ -846,6 +849,7 @@ export const EnvironmentalDueDiligence: React.FC = () => {
             )}
           </div>
         </TabsContent>
+        )}
       </Tabs>
     </div>
   );

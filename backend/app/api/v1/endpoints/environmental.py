@@ -1,5 +1,6 @@
 from fastapi import HTTPException, Depends
 from typing import Dict, Any, List, Optional
+import asyncio
 import json
 import httpx
 from datetime import datetime
@@ -1557,98 +1558,12 @@ def _land_cover_summary(classes: List[LandCoverClassRow], total_acres: float) ->
     )
 
 
-async def analyze_land_cover(request: LandCoverAnalysisRequest) -> LandCoverAnalysisResponse:
-    """Clip the NLCD land cover raster to the project AOI and summarize class acres."""
-    project_data = await DatabaseService.get_document("projects", request.project_id)
-    if not project_data:
-        raise HTTPException(status_code=404, detail=f"Project {request.project_id} not found")
-
-    aoi_geom = _project_aoi_geometry(project_data)
-    land_cover_table = section_data_source_resolver.get_table_sync(
-        "US",
-        "environmental_due_diligence",
-        "land_cover",
-    )
-
-    query = text(f"""
-        WITH aoi AS (
-            SELECT ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(:geom_json), 4326)) AS geom
-        ),
-        clipped AS (
-            SELECT ST_Clip(
-                CASE WHEN ST_SRID(t.rast) = 0 THEN ST_SetSRID(t.rast, 5070) ELSE t.rast END,
-                CASE
-                    WHEN COALESCE(NULLIF(ST_SRID(t.rast), 0), 5070) = 4326 THEN a.geom
-                    ELSE ST_Transform(a.geom, COALESCE(NULLIF(ST_SRID(t.rast), 0), 5070))
-                END,
-                TRUE
-            ) AS rast
-            FROM {land_cover_table} t, aoi a
-            WHERE COALESCE(t.year, 2025) = 2025
-              AND t.rast && CASE
-                    WHEN COALESCE(NULLIF(ST_SRID(t.rast), 0), 5070) = 4326 THEN a.geom
-                    ELSE ST_Transform(a.geom, COALESCE(NULLIF(ST_SRID(t.rast), 0), 5070))
-                  END
-              AND ST_Intersects(
-                    CASE WHEN ST_SRID(t.rast) = 0 THEN ST_SetSRID(t.rast, 5070) ELSE t.rast END,
-                    CASE
-                        WHEN COALESCE(NULLIF(ST_SRID(t.rast), 0), 5070) = 4326 THEN a.geom
-                        ELSE ST_Transform(a.geom, COALESCE(NULLIF(ST_SRID(t.rast), 0), 5070))
-                    END
-                  )
-        ),
-        dumped AS (
-            SELECT (dp).val::int AS class_code, (dp).geom AS geom
-            FROM clipped, LATERAL ST_DumpAsPolygons(rast, 1) AS dp
-            WHERE (dp).val > 0
-        ),
-        dissolved AS (
-            SELECT class_code, ST_Union(geom) AS geom
-            FROM dumped
-            GROUP BY class_code
-        )
-        SELECT
-            class_code,
-            ST_Area(ST_Transform(
-                CASE WHEN ST_SRID(geom) = 0 THEN ST_SetSRID(geom, 5070) ELSE geom END,
-                5070
-            )) * 0.000247105 AS acres,
-            ST_AsGeoJSON(
-                ST_Transform(
-                    ST_SimplifyPreserveTopology(
-                        CASE WHEN ST_SRID(geom) = 0 THEN ST_SetSRID(geom, 5070) ELSE geom END,
-                        CASE WHEN COALESCE(NULLIF(ST_SRID(geom), 0), 5070) = 4326 THEN 0.00005 ELSE 15 END
-                    ),
-                    4326
-                )
-            ) AS geojson
-        FROM dissolved
-        ORDER BY acres DESC
-    """)
-
+def _land_cover_rows(code_acres: List[tuple]) -> tuple[List[LandCoverClassRow], float]:
+    cleaned = [(int(code), float(acres)) for code, acres in code_acres if float(acres) > 0 and int(code) > 0]
+    total_acres = sum(acres for _, acres in cleaned)
     classes: List[LandCoverClassRow] = []
-    features: List[WetlandFeature] = []
-    try:
-        with get_db_connection() as db:
-            db.execute(text("SET LOCAL statement_timeout = '60000'"))
-            rows = db.execute(query, {"geom_json": json.dumps(aoi_geom)}).mappings().all()
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Land cover query failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Land cover analysis failed: {e}")
-
-    raw_rows = []
-    for row in rows:
-        acres = float(row["acres"] or 0)
-        if acres <= 0:
-            continue
-        code = int(row["class_code"])
+    for code, acres in sorted(cleaned, key=lambda item: item[1], reverse=True):
         name, color = NLCD_LAND_COVER_CLASSES.get(code, (f"Class {code}", "#808080"))
-        raw_rows.append((code, name, color, acres, row["geojson"]))
-
-    total_acres = sum(item[3] for item in raw_rows)
-    for code, name, color, acres, geojson in raw_rows:
         percentage = (acres / total_acres * 100.0) if total_acres else 0.0
         classes.append(
             LandCoverClassRow(
@@ -1659,59 +1574,98 @@ async def analyze_land_cover(request: LandCoverAnalysisRequest) -> LandCoverAnal
                 color=color,
             )
         )
-        geometry = None
-        if isinstance(geojson, str):
-            try:
-                geometry = json.loads(geojson)
-            except json.JSONDecodeError:
-                geometry = None
-        elif isinstance(geojson, dict):
-            geometry = geojson
-        if geometry:
-            features.append(
-                WetlandFeature(
-                    geometry=geometry,
-                    properties={
-                        "class_code": code,
-                        "class_name": name,
-                        "acres": round(acres, 2),
-                        "percentage": round(percentage, 1),
-                        "fillColor": color,
-                        "fillOpacity": 0.85,
-                    },
-                )
-            )
+    return classes, round(total_acres, 2)
 
-    total_acres = round(total_acres, 2)
-    return LandCoverAnalysisResponse(
-        total_acres=total_acres,
-        classes=classes,
-        features=features,
-        analysis_summary=_land_cover_summary(classes, total_acres),
+
+def _land_cover_acres_from_postgis(aoi_geom: Dict[str, Any]) -> List[tuple]:
+    """Pixel-count fallback when the land_cover table has a raster index."""
+    land_cover_table = section_data_source_resolver.get_table_sync(
+        "US",
+        "environmental_due_diligence",
+        "land_cover",
     )
+    # land_cover stores EPSG:5070 pixels with SRID 0. Compare the bbox in that
+    # same unset SRID so a GiST index on the raster can be used.
+    query = text(f"""
+        WITH aoi AS (
+            SELECT ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(:geom_json), 4326)) AS geom
+        ),
+        clipped AS (
+            SELECT ST_Clip(
+                CASE WHEN ST_SRID(t.rast) = 0 THEN ST_SetSRID(t.rast, 5070) ELSE t.rast END,
+                ST_Transform(a.geom, 5070),
+                TRUE
+            ) AS rast
+            FROM {land_cover_table} t, aoi a
+            WHERE COALESCE(t.year, 2025) = 2025
+              AND t.rast && ST_SetSRID(ST_Transform(a.geom, 5070), 0)
+              AND ST_Intersects(
+                    CASE WHEN ST_SRID(t.rast) = 0 THEN ST_SetSRID(t.rast, 5070) ELSE t.rast END,
+                    ST_Transform(a.geom, 5070)
+                  )
+        )
+        SELECT
+            (pvc).value::int AS class_code,
+            SUM((pvc).count * ABS(ST_PixelWidth(clipped.rast) * ST_PixelHeight(clipped.rast))) * 0.000247105 AS acres
+        FROM clipped
+        CROSS JOIN LATERAL ST_ValueCount(clipped.rast, 1) AS pvc
+        WHERE clipped.rast IS NOT NULL
+          AND (pvc).value > 0
+        GROUP BY (pvc).value
+        ORDER BY acres DESC
+    """)
+    with get_db_connection() as db:
+        db.execute(text("SET LOCAL statement_timeout = '15000'"))
+        rows = db.execute(query, {"geom_json": json.dumps(aoi_geom)}).mappings().all()
+    return [(int(row["class_code"]), float(row["acres"] or 0)) for row in rows]
+
+
+async def analyze_land_cover(request: LandCoverAnalysisRequest) -> LandCoverAnalysisResponse:
+    """Summarize NLCD land cover inside the project AOI from the published raster."""
+    try:
+        from app.services.nlcd_coverage import land_cover_acres_from_geoserver
+
+        project_data = await DatabaseService.get_document("projects", request.project_id)
+        if not project_data:
+            raise HTTPException(status_code=404, detail=f"Project {request.project_id} not found")
+
+        aoi_geom = _project_aoi_geometry(project_data)
+        try:
+            code_acres = await asyncio.to_thread(land_cover_acres_from_geoserver, aoi_geom)
+        except Exception:
+            logger.exception("Land cover GeoServer count failed; trying PostGIS")
+            code_acres = await asyncio.to_thread(_land_cover_acres_from_postgis, aoi_geom)
+
+        classes, total_acres = _land_cover_rows(code_acres)
+        return LandCoverAnalysisResponse(
+            total_acres=total_acres,
+            classes=classes,
+            features=[],
+            analysis_summary=_land_cover_summary(classes, total_acres),
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Land cover analysis failed")
+        raise HTTPException(status_code=500, detail="Land cover analysis failed")
 
 
 class CroplandAnalysisRequest(BaseModel):
     project_id: str
 
 
-async def analyze_cropland(request: CroplandAnalysisRequest) -> LandCoverAnalysisResponse:
-    """Clip the cropland raster to the project AOI and summarize class acres."""
-    from app.services.cdl_analysis import CDL_YEAR, classes_from_code_acres, cropland_summary
-
-    project_data = await DatabaseService.get_document("projects", request.project_id)
-    if not project_data:
-        raise HTTPException(status_code=404, detail=f"Project {request.project_id} not found")
-
-    aoi_geom = _project_aoi_geometry(project_data)
+def _cropland_acres_from_postgis(aoi_geom: Dict[str, Any]) -> List[tuple]:
+    """Pixel-count fallback when the GeoServer cropland coverage is unavailable."""
     crop_land_table = section_data_source_resolver.get_table_sync(
         "US",
         "environmental_due_diligence",
         "crop_land",
     )
 
-    # crop_land stores EPSG:4326 pixels with SRID 0. The GiST index is on rast,
-    # so the bbox test compares against the AOI with that same unset SRID.
+    # crop_land stores EPSG:4326 pixels with SRID 0. The GiST index is used
+    # only when the bbox test is a plain && against that same unset SRID.
+    # A CASE around && makes PostgreSQL sequentially scan every tile.
+    # Count clipped pixels instead of polygonizing the 10 m raster.
     query = text(f"""
         WITH aoi AS (
             SELECT ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(:geom_json), 4326)) AS geom
@@ -1719,85 +1673,84 @@ async def analyze_cropland(request: CroplandAnalysisRequest) -> LandCoverAnalysi
         clipped AS (
             SELECT ST_Clip(
                 CASE WHEN ST_SRID(t.rast) = 0 THEN ST_SetSRID(t.rast, 4326) ELSE t.rast END,
-                CASE
-                    WHEN COALESCE(NULLIF(ST_SRID(t.rast), 0), 4326) = 4326 THEN a.geom
-                    ELSE ST_Transform(a.geom, ST_SRID(t.rast))
-                END,
+                a.geom,
                 TRUE
             ) AS rast
             FROM {crop_land_table} t, aoi a
             WHERE COALESCE(t.year, 2025) = 2025
-              AND t.rast && CASE
-                    WHEN COALESCE(NULLIF(ST_SRID(t.rast), 0), 4326) = 4326 THEN ST_SetSRID(a.geom, 0)
-                    ELSE ST_Transform(a.geom, ST_SRID(t.rast))
-                  END
+              AND t.rast && ST_SetSRID(a.geom, 0)
               AND ST_Intersects(
                     CASE WHEN ST_SRID(t.rast) = 0 THEN ST_SetSRID(t.rast, 4326) ELSE t.rast END,
-                    CASE
-                        WHEN COALESCE(NULLIF(ST_SRID(t.rast), 0), 4326) = 4326 THEN a.geom
-                        ELSE ST_Transform(a.geom, ST_SRID(t.rast))
-                    END
+                    a.geom
                   )
         ),
-        dumped AS (
-            SELECT (dp).val::int AS class_code, (dp).geom AS geom
-            FROM clipped, LATERAL ST_DumpAsPolygons(rast, 1) AS dp
-            WHERE (dp).val > 0
+        equal_area AS (
+            SELECT ST_Transform(
+                CASE WHEN ST_SRID(rast) = 0 THEN ST_SetSRID(rast, 4326) ELSE rast END,
+                5070
+            ) AS rast
+            FROM clipped
+            WHERE rast IS NOT NULL
         ),
-        dissolved AS (
-            SELECT class_code, ST_Union(geom) AS geom
-            FROM dumped
-            GROUP BY class_code
+        tile_counts AS (
+            SELECT
+                (pvc).value::int AS class_code,
+                (pvc).count::bigint AS pixel_count,
+                ABS(ST_PixelWidth(t.rast) * ST_PixelHeight(t.rast)) AS pixel_sqm
+            FROM equal_area t
+            CROSS JOIN LATERAL ST_ValueCount(t.rast, 1) AS pvc
+            WHERE (pvc).value > 0
         )
         SELECT
             class_code,
-            ST_Area(ST_Transform(
-                CASE WHEN ST_SRID(geom) = 0 THEN ST_SetSRID(geom, 4326) ELSE geom END,
-                5070
-            )) * 0.000247105 AS acres,
-            ST_AsGeoJSON(
-                ST_Transform(
-                    ST_SimplifyPreserveTopology(
-                        CASE WHEN ST_SRID(geom) = 0 THEN ST_SetSRID(geom, 4326) ELSE geom END,
-                        CASE WHEN COALESCE(NULLIF(ST_SRID(geom), 0), 4326) = 4326 THEN 0.00005 ELSE 15 END
-                    ),
-                    4326
-                )
-            ) AS geojson
-        FROM dissolved
+            SUM(pixel_count * pixel_sqm) * 0.000247105 AS acres
+        FROM tile_counts
+        GROUP BY class_code
         ORDER BY acres DESC
     """)
-
-    try:
-        with get_db_connection() as db:
-            db.execute(text("SET LOCAL statement_timeout = '120000'"))
-            rows = db.execute(query, {"geom_json": json.dumps(aoi_geom)}).mappings().all()
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Cropland query failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Cropland analysis failed: {e}")
-
-    code_rows = []
+    with get_db_connection() as db:
+        db.execute(text("SET LOCAL statement_timeout = '60000'"))
+        rows = db.execute(query, {"geom_json": json.dumps(aoi_geom)}).mappings().all()
+    code_acres = []
     for row in rows:
         acres = float(row["acres"] or 0)
         if acres <= 0:
             continue
-        code_rows.append((int(row["class_code"]), acres, row["geojson"]))
+        code_acres.append((int(row["class_code"]), acres))
+    return code_acres
 
-    grouped, total_acres, feature_rows = classes_from_code_acres(code_rows)
-    classes = [LandCoverClassRow(**row) for row in grouped]
-    features = [
-        WetlandFeature(geometry=feature["geometry"], properties=feature["properties"])
-        for feature in feature_rows
-    ]
-    return LandCoverAnalysisResponse(
-        total_acres=total_acres,
-        classes=classes,
-        features=features,
-        analysis_summary=cropland_summary(grouped, total_acres),
-        source=f"USDA NASS Cropland Data Layer {CDL_YEAR}",
-    )
+
+async def analyze_cropland(request: CroplandAnalysisRequest) -> LandCoverAnalysisResponse:
+    """Summarize CDL cropland inside the project AOI from the published raster."""
+    try:
+        from app.services.cdl_analysis import CDL_YEAR, classes_from_acres, cropland_summary
+        from app.services.cdl_coverage import cropland_acres_from_geoserver
+
+        project_data = await DatabaseService.get_document("projects", request.project_id)
+        if not project_data:
+            raise HTTPException(status_code=404, detail=f"Project {request.project_id} not found")
+
+        aoi_geom = _project_aoi_geometry(project_data)
+        try:
+            code_acres = await asyncio.to_thread(cropland_acres_from_geoserver, aoi_geom)
+        except Exception:
+            logger.exception("Cropland GeoServer count failed; trying PostGIS")
+            code_acres = await asyncio.to_thread(_cropland_acres_from_postgis, aoi_geom)
+
+        grouped, total_acres = classes_from_acres(code_acres)
+        classes = [LandCoverClassRow(**row) for row in grouped]
+        return LandCoverAnalysisResponse(
+            total_acres=total_acres,
+            classes=classes,
+            features=[],
+            analysis_summary=cropland_summary(grouped, total_acres),
+            source=f"USDA NASS Cropland Data Layer {CDL_YEAR}",
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Cropland analysis failed")
+        raise HTTPException(status_code=500, detail="Cropland analysis failed")
 
 
 

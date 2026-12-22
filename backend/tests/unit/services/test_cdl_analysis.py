@@ -1,4 +1,4 @@
-from app.services.cdl_analysis import classes_from_code_acres, classes_from_counts, histogram_pairs
+from app.services.cdl_analysis import classes_from_acres, classes_from_code_acres, classes_from_counts, histogram_pairs
 
 
 def test_histogram_index_is_the_cdl_code():
@@ -34,3 +34,12 @@ def test_postgis_codes_roll_up_to_one_crop():
     assert total == 19
     assert rows[0]["class_name"] == "Corn"
     assert {feature["properties"]["class_name"] for feature in features} == {"Corn", "Other Hay/Non Alfalfa"}
+
+
+def test_class_acres_roll_up_without_geometries():
+    rows, total = classes_from_acres([(1, 10.4), (225, 4.6), (37, 4.0), (0, 9.0)])
+    by_name = {row["class_name"]: row for row in rows}
+    assert by_name["Corn"]["acres"] == 15.0
+    assert by_name["Other Hay/Non Alfalfa"]["acres"] == 4.0
+    assert total == 19.0
+    assert rows[0]["class_name"] == "Corn"

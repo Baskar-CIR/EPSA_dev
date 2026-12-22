@@ -51,7 +51,8 @@ export const EnvironmentalDueDiligence: React.FC<EnvironmentalDueDiligenceProps>
     { id: "archaeological", label: "Archaeological" },
     { id: "conservation", label: "Conservation" },
     { id: "land-cover", label: "Land Cover" },
-    { id: "cropland", label: "Cropland" },
+    // Reports generated before cropland existed have no cropland_analysis block.
+    ...(data?.cropland_analysis ? [{ id: "cropland", label: "Cropland" }] : []),
     // DDR dataset tabs are only present for the project types that generate them.
     ...DATASET_TABS.filter((tab) => data?.[tab.block]).map((tab) => ({ id: tab.id, label: tab.label })),
   ];
@@ -746,9 +747,9 @@ export const EnvironmentalDueDiligence: React.FC<EnvironmentalDueDiligenceProps>
         </div>
       )}
 
-      {activeTab === "cropland" && (
+      {activeTab === "cropland" && croplandData && (
         <div className="space-y-4">
-          {croplandData?.error ? (
+          {croplandData.error ? (
             <div className="bg-destructive/10 p-4 rounded-lg border border-destructive/20">
               <p className="text-sm text-destructive">{croplandData.error}</p>
             </div>

@@ -8,7 +8,10 @@ import json
 import logging
 import math
 import os
+from io import BytesIO
 from typing import Any, Dict, List, Optional, Tuple
+
+from PIL import Image, ImageChops, ImageDraw
 
 from app.services.asce_wind import (
     RISK_CATEGORIES,
@@ -755,6 +758,159 @@ def _wind_speed_image_layer(bounds: List[List[float]], category: str = "II") -> 
         },
         "raster": {"raster-opacity": 1, "raster-resampling": "nearest"},
     }
+
+
+CROPLAND_LAYER = "epsa:Cropland_10m_2025_US_F"
+CROPLAND_STYLE = "epsa:us cropland data"
+LAND_COVER_LAYER = "epsa:Annual_NLCD_LndCov_2025_CU_C1V2"
+LAND_COVER_STYLE = "epsa:usa_land_cover"
+CROPLAND_IMAGE_WIDTH = 1024
+
+
+def _aoi_clip_polygons(geojson: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Project-boundary polygons used to hide raster pixels outside the AOI."""
+    if not isinstance(geojson, dict):
+        return []
+    features = geojson.get("features") if geojson.get("type") == "FeatureCollection" else None
+    if features is None and geojson.get("type") in ("Polygon", "MultiPolygon"):
+        return [geojson]
+    polygons: List[Dict[str, Any]] = []
+    for feature in features or []:
+        if not isinstance(feature, dict):
+            continue
+        props = feature.get("properties") or {}
+        if props.get("epsaFeatureType") == "exclusion":
+            continue
+        geom = feature.get("geometry") if feature.get("type") == "Feature" or "geometry" in feature else feature
+        if isinstance(geom, dict) and geom.get("type") in ("Polygon", "MultiPolygon"):
+            polygons.append(geom)
+    return polygons
+
+
+def _ring_pixels(
+    ring: List[Any],
+    west: float,
+    south: float,
+    east: float,
+    north: float,
+    width: int,
+    height: int,
+) -> List[Tuple[float, float]]:
+    x0, y0 = _lonlat_to_mercator(west, south)
+    x1, y1 = _lonlat_to_mercator(east, north)
+    pixels: List[Tuple[float, float]] = []
+    for point in ring:
+        if not isinstance(point, (list, tuple)) or len(point) < 2:
+            continue
+        x, y = _lonlat_to_mercator(float(point[0]), float(point[1]))
+        px = (x - x0) / (x1 - x0) * width if x1 != x0 else 0
+        py = (y1 - y) / (y1 - y0) * height if y1 != y0 else 0
+        pixels.append((px, py))
+    return pixels
+
+
+def clip_png_to_aoi(
+    png: bytes,
+    bounds: List[List[float]],
+    geojson: Optional[Dict[str, Any]],
+) -> bytes:
+    """Make WMS pixels outside the project AOI transparent."""
+    polygons = _aoi_clip_polygons(geojson)
+    if not polygons or not bounds:
+        return png
+    west, south = bounds[0]
+    east, north = bounds[1]
+    image = Image.open(BytesIO(png)).convert("RGBA")
+    mask = Image.new("L", image.size, 0)
+    draw = ImageDraw.Draw(mask)
+    width, height = image.size
+    for geom in polygons:
+        parts = [geom["coordinates"]] if geom["type"] == "Polygon" else geom["coordinates"]
+        for rings in parts:
+            if not rings:
+                continue
+            exterior = _ring_pixels(rings[0], west, south, east, north, width, height)
+            if len(exterior) >= 3:
+                draw.polygon(exterior, fill=255)
+            for hole in rings[1:]:
+                hole_px = _ring_pixels(hole, west, south, east, north, width, height)
+                if len(hole_px) >= 3:
+                    draw.polygon(hole_px, fill=0)
+    red, green, blue, alpha = image.split()
+    clipped = Image.merge("RGBA", (red, green, blue, ImageChops.multiply(alpha, mask)))
+    out = BytesIO()
+    clipped.save(out, format="PNG")
+    return out.getvalue()
+
+
+def _wms_image_layer(
+    bounds: Optional[List[List[float]]],
+    layer: str,
+    style: str,
+    label: str,
+    geojson: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Fetch one styled WMS image for a report raster tab."""
+    if not bounds:
+        return None
+    west, south = bounds[0]
+    east, north = bounds[1]
+    if east <= west or north <= south:
+        return None
+    x0, y0 = _lonlat_to_mercator(west, south)
+    x1, y1 = _lonlat_to_mercator(east, north)
+    height = max(1, round(CROPLAND_IMAGE_WIDTH * (y1 - y0) / (x1 - x0)))
+    params = {
+        "SERVICE": "WMS",
+        "VERSION": "1.1.1",
+        "REQUEST": "GetMap",
+        "LAYERS": layer,
+        "STYLES": style,
+        "SRS": "EPSG:3857",
+        "BBOX": f"{x0},{y0},{x1},{y1}",
+        "WIDTH": str(CROPLAND_IMAGE_WIDTH),
+        "HEIGHT": str(height),
+        "FORMAT": "image/png",
+        "TRANSPARENT": "true",
+    }
+    image = None
+    try:
+        response = geoserver_service.get_sync("epsa", "wms", params)
+        response.raise_for_status()
+        if response.headers.get("content-type", "").startswith("image/"):
+            image = response.content
+            if geojson is not None:
+                image = clip_png_to_aoi(image, bounds, geojson)
+        else:
+            logger.warning("[SS config] %s GetMap returned %s", label, response.headers.get("content-type"))
+    except Exception as exc:
+        logger.warning("[SS config] %s GetMap failed: %s", label, exc)
+    if image is None:
+        return None
+    encoded = base64.b64encode(image).decode("ascii")
+    return {
+        "imageSource": {
+            "url": f"data:image/png;base64,{encoded}",
+            "coordinates": [[west, north], [east, north], [east, south], [west, south]],
+        },
+        "raster": {"raster-opacity": 0.75, "raster-resampling": "nearest"},
+    }
+
+
+def _cropland_image_layer(
+    bounds: Optional[List[List[float]]],
+    geojson: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """USDA CDL raster for the cropland report map, clipped to the project AOI."""
+    return _wms_image_layer(bounds, CROPLAND_LAYER, CROPLAND_STYLE, "cropland", geojson)
+
+
+def _land_cover_image_layer(
+    bounds: Optional[List[List[float]]],
+    geojson: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """NLCD raster for the land cover report map, clipped to the project AOI."""
+    return _wms_image_layer(bounds, LAND_COVER_LAYER, LAND_COVER_STYLE, "land cover", geojson)
 
 
 def _extract_aoi_features(geojson: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -1523,16 +1679,14 @@ def build_map_config(
                     "fill-opacity": ["coalesce", ["get", "fillOpacity"], 0.85],
                 },
             })
+        else:
+            land_cover_layer = _land_cover_image_layer(bounds, geojson)
+            if land_cover_layer:
+                layers.append(land_cover_layer)
     elif section_id == "environmental_due_diligence" and tab_id == "cropland":
-        overlay = _extract_generic_overlay(section_id, data, tab_id)
-        if overlay and overlay.get("features"):
-            layers.append({
-                "data": overlay,
-                "paint": {
-                    "fill-color": ["coalesce", ["get", "fillColor"], "#808080"],
-                    "fill-opacity": ["coalesce", ["get", "fillOpacity"], 0.85],
-                },
-            })
+        cropland_layer = _cropland_image_layer(bounds, geojson)
+        if cropland_layer:
+            layers.append(cropland_layer)
     elif section_id == "environmental_due_diligence" and tab_id == "fema":
         # FEMA flood zones: coloured by floodland SLD rule (matches frontend)
         overlay = _extract_generic_overlay(section_id, data, tab_id)
@@ -2048,7 +2202,7 @@ def build_map_config(
     if not layers:
         logger.warning(f"[SS config] No overlay layers for section={section_id} tab={tab_id} (only AOI will show)")
     else:
-        layer_counts = [len(l.get("data", {}).get("features", [])) for l in layers]
+        layer_counts = [len((l.get("data") or {}).get("features", [])) for l in layers]
         logger.debug(f"[SS config] section={section_id} layers={len(layers)} features={layer_counts}")
 
     legend = get_legend_for_section(section_id, tab_id)

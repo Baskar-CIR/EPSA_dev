@@ -41,6 +41,7 @@ import {
   ensureHurricaneTracksLayer,
 } from "./utils/hurricaneMapUtils";
 import { energyCommunityFillColor } from "./utils/energyCommunityMapUtils";
+import { addClippedAoiRasterLayer } from "./utils/aoiRasterClip";
 // Hide parcel overlay only for these environmental tabs
 const HIDE_OVERLAY_TABS = new Set<string>([
   "federal-wetlands",
@@ -1531,6 +1532,7 @@ function ReportLayoutInner({
         const environmentalLayers = [
           "federal-wetlands-fill",
           "land-cover-fill",
+          "land-cover-layer",
           "cropland-fill",
           "cropland-layer",
           "state-wetlands-fill",
@@ -3793,44 +3795,55 @@ function ReportLayoutInner({
         } else if (tabSection.tabConfig?.id === "land-cover") {
           fitMapToAOI(mapInstance, aoiFeatures);
           if (
-            environmentalData?.land_cover_analysis?.features?.length > 0 &&
+            environmentalData?.land_cover_analysis &&
+            !environmentalData.land_cover_analysis.error &&
             !reportSections["environmental_due_diligence"]?.error
           ) {
-            features = environmentalData.land_cover_analysis.features;
-            mapInstance.addSource("land-cover-source", {
-              type: "geojson",
-              data: { type: "FeatureCollection", features },
-            });
-            mapInstance.addLayer({
-              id: "land-cover-fill",
-              type: "fill",
-              source: "land-cover-source",
-              paint: {
-                "fill-color": ["coalesce", ["get", "fillColor"], "#808080"],
-                "fill-opacity": ["coalesce", ["get", "fillOpacity"], 0.85],
-              },
-            });
+            if (environmentalData.land_cover_analysis.features?.length > 0) {
+              features = environmentalData.land_cover_analysis.features;
+              mapInstance.addSource("land-cover-source", {
+                type: "geojson",
+                data: { type: "FeatureCollection", features },
+              });
+              mapInstance.addLayer({
+                id: "land-cover-fill",
+                type: "fill",
+                source: "land-cover-source",
+                paint: {
+                  "fill-color": ["coalesce", ["get", "fillColor"], "#808080"],
+                  "fill-opacity": ["coalesce", ["get", "fillOpacity"], 0.85],
+                },
+              });
+            } else {
+              const beforeId = mapInstance.getLayer("aoi-fill") ? "aoi-fill" : undefined;
+              void addClippedAoiRasterLayer(
+                mapInstance,
+                "land-cover-source",
+                "land-cover-layer",
+                "epsa:Annual_NLCD_LndCov_2025_CU_C1V2",
+                "epsa:usa_land_cover",
+                aoiFeatures,
+                beforeId,
+              );
+            }
           }
         } else if (tabSection.tabConfig?.id === "cropland") {
           fitMapToAOI(mapInstance, aoiFeatures);
           if (
-            environmentalData?.cropland_analysis?.features?.length > 0 &&
+            environmentalData?.cropland_analysis &&
+            !environmentalData.cropland_analysis.error &&
             !reportSections["environmental_due_diligence"]?.error
           ) {
-            features = environmentalData.cropland_analysis.features;
-            mapInstance.addSource("cropland-source", {
-              type: "geojson",
-              data: { type: "FeatureCollection", features },
-            });
-            mapInstance.addLayer({
-              id: "cropland-fill",
-              type: "fill",
-              source: "cropland-source",
-              paint: {
-                "fill-color": ["coalesce", ["get", "fillColor"], "#808080"],
-                "fill-opacity": ["coalesce", ["get", "fillOpacity"], 0.85],
-              },
-            });
+            const beforeId = mapInstance.getLayer("aoi-fill") ? "aoi-fill" : undefined;
+            void addClippedAoiRasterLayer(
+              mapInstance,
+              "cropland-source",
+              "cropland-layer",
+              "epsa:Cropland_10m_2025_US_F",
+              "epsa:us cropland data",
+              aoiFeatures,
+              beforeId,
+            );
           }
         } else if (tabSection.tabConfig?.id === "fema") {
           if (
@@ -5106,6 +5119,7 @@ function ReportLayoutInner({
                   "fiber-optics-labels",
                   "federal-wetlands-fill",
           "land-cover-fill",
+          "land-cover-layer",
           "cropland-fill",
           "cropland-layer",
                   "state-wetlands-fill",
@@ -5281,6 +5295,7 @@ function ReportLayoutInner({
                   "fiber-optics-labels",
                   "federal-wetlands-fill",
           "land-cover-fill",
+          "land-cover-layer",
           "cropland-fill",
           "cropland-layer",
                   "state-wetlands-fill",

@@ -145,16 +145,23 @@ def classes_from_counts(
     pixel_acres: float,
 ) -> Tuple[List[Dict[str, Any]], float]:
     """Roll pixel counts up to crop names and acres, largest first."""
+    return classes_from_acres([(code, count * pixel_acres) for code, count in pairs])
+
+
+def classes_from_acres(
+    pairs: Sequence[Tuple[int, float]],
+) -> Tuple[List[Dict[str, Any]], float]:
+    """Roll class acres up to crop names, largest first. No geometries."""
     buckets: Dict[str, Dict[str, Any]] = {}
-    for code, count in pairs:
-        if count <= 0 or code <= 0:
+    for code, acres in pairs:
+        if acres <= 0 or code <= 0:
             continue
         label, color, primary = _CODE_TO_GROUP.get(code, (f"Class {code}", "#808080", code))
         bucket = buckets.setdefault(
             label,
             {"class_code": primary, "class_name": label, "color": color, "acres": 0.0},
         )
-        bucket["acres"] += count * pixel_acres
+        bucket["acres"] += acres
     rows = [row for row in buckets.values() if row["acres"] > 0]
     total = sum(row["acres"] for row in rows)
     for row in rows:
