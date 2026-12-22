@@ -1781,7 +1781,14 @@ export async function generateReport(
       const lowIncomeFC = sectionData?.data?.lowIncome || { type: 'FeatureCollection', features: [] };
       const energyCommunityFC = sectionData?.data?.energyCommunity || { type: 'FeatureCollection', features: [] };
       const opportunityZonesFC = sectionData?.data?.opportunityZones || { type: 'FeatureCollection', features: [] };
-      const stateOpportunityZonesFC = sectionData?.data?.stateOpportunityZones || { type: 'FeatureCollection', features: [] };
+      const stateOpportunityZonesLookup = sectionData?.data?.stateOpportunityZones;
+      const stateOpportunityZonesError = sectionData?.data?.stateOpportunityZonesError;
+      const stateOpportunityZonesEvaluated =
+        stateOpportunityZonesLookup != null &&
+        !(typeof stateOpportunityZonesError === "string" && stateOpportunityZonesError.trim());
+      const stateOpportunityZonesFC = stateOpportunityZonesEvaluated
+        ? stateOpportunityZonesLookup
+        : { type: 'FeatureCollection', features: [] };
       const financialIncentivesFeatures = [
         ...lowIncomeFC.features,
         ...energyCommunityFC.features,
@@ -1932,10 +1939,20 @@ export async function generateReport(
           },
           tableData: opportunityZonesTableData,   // explicit table data used by PDF processor
         },
-        stateOpportunityZonesData: {
-          features: stateOpportunityZonesTableData,
-          tableData: stateOpportunityZonesTableData,
-        },
+        stateOpportunityZonesData: stateOpportunityZonesEvaluated
+          ? {
+              features: stateOpportunityZonesTableData,
+              tableData: stateOpportunityZonesTableData,
+              status: "evaluated",
+            }
+          : {
+              features: [],
+              tableData: [],
+              status: "not_evaluated",
+              ...(typeof stateOpportunityZonesError === "string" && stateOpportunityZonesError.trim()
+                ? { error: stateOpportunityZonesError }
+                : {}),
+            },
         // Include screenshots for all financial incentive tabs
         lowIncomeScreenshot: screenshots["low-income"],
         energyCommunityScreenshot: screenshots["energy-community"],

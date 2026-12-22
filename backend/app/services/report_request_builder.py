@@ -808,25 +808,78 @@ def _opportunity_zones_payload(src: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _state_opportunity_zones_payload(src: Dict[str, Any]) -> Dict[str, Any]:
-    """Preserve state-zone rows for the PDF analysis and feature count."""
-    data = src.get("stateOpportunityZonesData") if isinstance(src, dict) else None
-    if isinstance(data, dict):
-        return {"stateOpportunityZonesData": data}
+STATE_OPPORTUNITY_ZONE_EVALUATED = "evaluated"
+STATE_OPPORTUNITY_ZONE_NOT_EVALUATED = "not_evaluated"
 
-    fc = src.get("stateOpportunityZones") if isinstance(src, dict) else None
-    features = fc.get("features") if isinstance(fc, dict) else None
-    if not isinstance(features, list):
-        return {}
 
-    rows = []
+def _state_opportunity_zone_error_text(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _unevaluated_state_opportunity_zones_payload(error: str = "") -> Dict[str, Any]:
+    data: Dict[str, Any] = {
+        "features": [],
+        "tableData": [],
+        "status": STATE_OPPORTUNITY_ZONE_NOT_EVALUATED,
+    }
+    if error:
+        data["error"] = error
+    return {"stateOpportunityZonesData": data}
+
+
+def _state_opportunity_zone_rows(features: List[Any]) -> List[Dict[str, Any]]:
+    rows: List[Dict[str, Any]] = []
     for feature in features:
-        properties = feature.get("properties") if isinstance(feature, dict) else None
+        if not isinstance(feature, dict):
+            continue
+        properties = feature.get("properties")
         if isinstance(properties, dict):
             rows.append({**properties, "geometry_type": (feature.get("geometry") or {}).get("type", "Unknown")})
-    if not rows:
-        return {}
-    return {"stateOpportunityZonesData": {"features": rows, "tableData": rows}}
+        elif "properties" not in feature:
+            rows.append(feature)
+    return rows
+
+
+def _state_opportunity_zones_payload(src: Dict[str, Any]) -> Dict[str, Any]:
+    """Preserve state-zone rows, and keep failed or missing lookups unevaluated."""
+    if not isinstance(src, dict):
+        return _unevaluated_state_opportunity_zones_payload()
+
+    error = _state_opportunity_zone_error_text(src.get("stateOpportunityZonesError"))
+    data = src.get("stateOpportunityZonesData") if isinstance(src.get("stateOpportunityZonesData"), dict) else None
+    if isinstance(data, dict):
+        payload = dict(data)
+        existing_error = _state_opportunity_zone_error_text(payload.get("error")) or error
+        features = payload.get("features") if isinstance(payload.get("features"), list) else payload.get("tableData")
+        if existing_error or payload.get("status") == STATE_OPPORTUNITY_ZONE_NOT_EVALUATED:
+            payload["status"] = STATE_OPPORTUNITY_ZONE_NOT_EVALUATED
+            if existing_error:
+                payload["error"] = existing_error
+            payload.setdefault("features", [])
+            payload.setdefault("tableData", payload.get("features") or [])
+            return {"stateOpportunityZonesData": payload}
+        if isinstance(features, list):
+            payload["status"] = payload.get("status") or STATE_OPPORTUNITY_ZONE_EVALUATED
+            payload.setdefault("features", features)
+            payload.setdefault("tableData", features)
+            return {"stateOpportunityZonesData": payload}
+
+    if error:
+        return _unevaluated_state_opportunity_zones_payload(error)
+
+    fc = src.get("stateOpportunityZones")
+    features = fc.get("features") if isinstance(fc, dict) else None
+    if not isinstance(features, list):
+        return _unevaluated_state_opportunity_zones_payload()
+
+    rows = _state_opportunity_zone_rows(features)
+    return {
+        "stateOpportunityZonesData": {
+            "features": rows,
+            "tableData": rows,
+            "status": STATE_OPPORTUNITY_ZONE_EVALUATED,
+        }
+    }
 
 
 def _normalize_financial_payload(data: Any) -> Dict[str, Any]:

@@ -13,6 +13,11 @@ import {
   removeLayersUsingSource,
   setConstraintMapLayersVisible,
 } from './constraintMapTeardown';
+import {
+  constraintFailedUserMessage,
+  constraintMapProgressMessage,
+  constraintMapUserErrorMessage,
+} from './constraintMapErrors';
 import { analyticsService } from '@/services/analytics';
 import { API_BASE_URL, api } from '@/lib/api';
 import { getAOIFeatures } from '@/utils/fileUploadHandler';
@@ -1590,7 +1595,7 @@ const GeneratedReportPanel: React.FC<GeneratedReportPanelProps> = ({
       if (!response.ok) {
         const errorText = await response.text();
         console.error('Streaming request failed:', response.status, errorText);
-        throw new Error(`Failed to start constraint map generation: ${response.status} ${errorText}`);
+        throw new Error('Failed to generate constraint map');
       }
 
       // Handle Server-Sent Events with improved error handling
@@ -1666,7 +1671,7 @@ const GeneratedReportPanel: React.FC<GeneratedReportPanelProps> = ({
           setGenerationProgress({
             progress: data.progress || 0,
             step: data.step || '',
-            message: data.message || ''
+            message: constraintMapProgressMessage(data.status, data.constraintType, data.message),
           });
 
           // Handle individual constraint completion
@@ -1688,7 +1693,7 @@ const GeneratedReportPanel: React.FC<GeneratedReportPanelProps> = ({
           // Handle individual constraint failure
           if (data.status === 'constraint_failed' && data.constraintType) {
             console.warn(`Constraint ${data.constraintType} failed:`, data.message);
-            toast.error(data.message || `Failed to generate ${data.constraintType}`);
+            toast.error(constraintFailedUserMessage(String(data.constraintType)));
           }
 
           // Handle final result or a fatal stream error
@@ -1696,7 +1701,8 @@ const GeneratedReportPanel: React.FC<GeneratedReportPanelProps> = ({
             finalResult = data;
             console.log('Final result received, features count:', data.geojson.features?.length || 0);
           } else if (data.status === 'error') {
-            throw new Error(data.message || 'Failed to generate constraint map');
+            console.error('Constraint map stream error:', data.message);
+            throw new Error('Failed to generate constraint map');
           }
 
           // Check for stalled progress
@@ -2063,26 +2069,18 @@ const GeneratedReportPanel: React.FC<GeneratedReportPanelProps> = ({
       }
 
       console.error('Error generating constraint map:', error);
-      
-      // Provide more specific error messages
-      let errorMessage = 'Failed to generate constraint map';
-      if (error instanceof Error) {
-        if (error.name === 'AbortError') {
-          errorMessage = 'Generation timed out. Please try with a smaller area or contact support.';
-        } else if (error.message.includes('timeout')) {
-          errorMessage = 'Generation timed out due to large area size. Please try with a smaller area.';
-        } else if (error.message.includes('memory') || error.message.includes('too large')) {
-          errorMessage = 'Area too large to process. Please try with a smaller area.';
-        } else {
-          errorMessage = error.message || 'Failed to generate constraint map. Please try again.';
-        }
-      }
+
+      const errorMessage = constraintMapUserErrorMessage(error);
       
       // Track constraint generation error
       analyticsService.trackError('constraint_generation_failed', errorMessage, {
         project_id: projectId,
         error_type: error instanceof Error ? error.name : 'unknown',
-        is_timeout: error instanceof Error && (error.name === 'AbortError' || error.message.includes('timeout'))
+        is_timeout: error instanceof Error && (
+          error.name === 'AbortError' ||
+          error.message.toLowerCase().includes('timeout') ||
+          error.message.toLowerCase().includes('timed out')
+        )
       });
 
       toast.error(errorMessage);

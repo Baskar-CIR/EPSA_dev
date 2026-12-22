@@ -5,6 +5,9 @@ export interface StateOpportunityZoneFeature {
 export const STATE_OPPORTUNITY_ZONE_DESCRIPTION =
   "State Opportunity Zones are designated by individual states to encourage investment and economic development. Programs, benefits, and eligibility requirements vary by state; inclusion in a mapped zone does not by itself confirm eligibility for a specific tax credit or incentive.";
 
+export const STATE_OPPORTUNITY_ZONE_UNDETERMINED =
+  "State Opportunity Zone designation could not be determined for the project area.";
+
 function propertyText(value: unknown): string {
   if (typeof value !== "string" && typeof value !== "number") return "";
   return String(value).trim();
@@ -29,8 +32,9 @@ export function stateOpportunityZoneSummary(
   features: readonly StateOpportunityZoneFeature[] | undefined,
   error?: unknown,
 ): string {
-  if (typeof error === "string" && error.trim()) return error;
-  if (!features?.length) {
+  if (typeof error === "string" && error.trim()) return STATE_OPPORTUNITY_ZONE_UNDETERMINED;
+  if (features == null) return STATE_OPPORTUNITY_ZONE_UNDETERMINED;
+  if (!features.length) {
     return "No State Opportunity Zone designation was identified for the project area.";
   }
 

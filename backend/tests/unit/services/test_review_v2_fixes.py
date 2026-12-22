@@ -114,6 +114,37 @@ def test_state_opportunity_zone_pdf_summary_uses_zone_location_not_feature_count
     assert state_opportunity_zone_summary([
         {"project_relationship": "within_one_mile"},
     ]) == "No State Opportunity Zone designation was identified for the project area."
+    assert state_opportunity_zone_summary(
+        [],
+        error="State Opportunity Zones data could not be loaded.",
+    ) == "State Opportunity Zone designation could not be determined for the project area."
+    assert state_opportunity_zone_summary(
+        [],
+        status="not_evaluated",
+    ) == "State Opportunity Zone designation could not be determined for the project area."
+
+
+def test_pdf_missing_state_opportunity_zone_data_is_not_a_negative_finding():
+    from app.api.v1.endpoints.pdf.pdf_financial_incentives_processor import (
+        STATE_OPPORTUNITY_ZONE_UNDETERMINED,
+        state_opportunity_zone_lookup_unevaluated,
+    )
+
+    assert state_opportunity_zone_lookup_unevaluated(None) is True
+    assert state_opportunity_zone_lookup_unevaluated({}) is True
+    assert state_opportunity_zone_lookup_unevaluated({
+        "features": [],
+        "status": "not_evaluated",
+        "error": "State Opportunity Zones data could not be loaded.",
+    }) is True
+    assert state_opportunity_zone_lookup_unevaluated({
+        "features": [],
+        "tableData": [],
+        "status": "evaluated",
+    }) is False
+    assert STATE_OPPORTUNITY_ZONE_UNDETERMINED == (
+        "State Opportunity Zone designation could not be determined for the project area."
+    )
 
 
 def test_pdf_cdfi_opportunity_zone_conclusion_bolds_the_9604_tract_and_finding():

@@ -49,4 +49,16 @@ describe("state opportunity zone summary", () => {
       "No State Opportunity Zone designation was identified for the project area.",
     );
   });
+
+  it("does not treat a failed lookup as a negative finding", () => {
+    expect(stateOpportunityZoneSummary([], "State Opportunity Zones data could not be loaded.")).toBe(
+      "State Opportunity Zone designation could not be determined for the project area.",
+    );
+  });
+
+  it("does not treat a report without state-zone data as a negative finding", () => {
+    expect(stateOpportunityZoneSummary(undefined)).toBe(
+      "State Opportunity Zone designation could not be determined for the project area.",
+    );
+  });
 });

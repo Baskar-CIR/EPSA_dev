@@ -139,8 +139,30 @@ def clean_asterisks(text: str) -> str:
     return cleaned
 
 
-def state_opportunity_zone_summary(features: Any) -> str:
+STATE_OPPORTUNITY_ZONE_UNDETERMINED = (
+    "State Opportunity Zone designation could not be determined for the project area."
+)
+STATE_OPPORTUNITY_ZONE_NOT_EVALUATED = "not_evaluated"
+
+
+def state_opportunity_zone_lookup_unevaluated(data: Any) -> bool:
+    """True when the lookup failed or the report has no state-zone result."""
+    if not isinstance(data, dict) or not data:
+        return True
+    if str(data.get("status") or "").strip() == STATE_OPPORTUNITY_ZONE_NOT_EVALUATED:
+        return True
+    error = data.get("error")
+    return isinstance(error, str) and bool(error.strip())
+
+
+def state_opportunity_zone_summary(
+    features: Any,
+    error: Any = None,
+    status: Any = None,
+) -> str:
     """Describe the project relationship to mapped state-zone locations."""
+    if (isinstance(error, str) and error.strip()) or str(status or "").strip() == STATE_OPPORTUNITY_ZONE_NOT_EVALUATED:
+        return STATE_OPPORTUNITY_ZONE_UNDETERMINED
     if not isinstance(features, list) or not features:
         return "No State Opportunity Zone designation was identified for the project area."
 
@@ -590,9 +612,17 @@ class FinancialIncentivesProcessor(BasePDFProcessor):
                 financial_content.append(figure_caption)
                 financial_content.append(Spacer(1, 0.15 * inch))
 
-        state_oz_data = section.stateOpportunityZonesData or {}
-        state_oz_features = state_oz_data.get("features") or state_oz_data.get("tableData") or []
-        state_oz_summary = escape(clean_asterisks(state_opportunity_zone_summary(state_oz_features)))
+        state_oz_data = section.stateOpportunityZonesData
+        if state_opportunity_zone_lookup_unevaluated(state_oz_data):
+            state_oz_summary = STATE_OPPORTUNITY_ZONE_UNDETERMINED
+        else:
+            state_oz_features = state_oz_data.get("features") or state_oz_data.get("tableData") or []
+            state_oz_summary = state_opportunity_zone_summary(
+                state_oz_features,
+                state_oz_data.get("error"),
+                state_oz_data.get("status"),
+            )
+        state_oz_summary = escape(clean_asterisks(state_oz_summary))
         state_oz_summary_style = ParagraphStyle(
             "StateOpportunityZoneConclusion",
             parent=self.content_style,

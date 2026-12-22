@@ -167,6 +167,43 @@ def test_financial_payload_preserves_state_opportunity_zones():
 
     assert payload["stateOpportunityZonesData"]["features"] == state_rows
     assert payload["stateOpportunityZonesData"]["tableData"] == state_rows
+    assert payload["stateOpportunityZonesData"]["status"] == "evaluated"
+
+
+def test_financial_payload_keeps_successful_empty_state_opportunity_zone_lookup():
+    payload = _normalize_financial_payload({
+        "stateOpportunityZones": {"type": "FeatureCollection", "features": []},
+        "stateOpportunityZonesError": None,
+    })
+
+    assert payload["stateOpportunityZonesData"] == {
+        "features": [],
+        "tableData": [],
+        "status": "evaluated",
+    }
+
+
+def test_financial_payload_carries_state_opportunity_zone_lookup_error():
+    payload = _normalize_financial_payload({
+        "stateOpportunityZones": {"type": "FeatureCollection", "features": []},
+        "stateOpportunityZonesError": "State Opportunity Zones data could not be loaded.",
+    })
+
+    assert payload["stateOpportunityZonesData"]["status"] == "not_evaluated"
+    assert payload["stateOpportunityZonesData"]["error"] == (
+        "State Opportunity Zones data could not be loaded."
+    )
+    assert payload["stateOpportunityZonesData"]["features"] == []
+
+
+def test_financial_payload_marks_missing_state_opportunity_zones_not_evaluated():
+    payload = _normalize_financial_payload({
+        "lowIncome": {"type": "FeatureCollection", "features": []},
+        "opportunityZones": {"type": "FeatureCollection", "features": []},
+    })
+
+    assert payload["stateOpportunityZonesData"]["status"] == "not_evaluated"
+    assert "error" not in payload["stateOpportunityZonesData"]
 
 
 def test_financial_pdf_export_includes_state_opportunity_zone_screenshot(monkeypatch):
