@@ -23,10 +23,12 @@ from app.services.screenshot_capture_shell import (
 )
 from app.services.screenshot_section_config import (
     ENV_DATASET_TABS,
+    STATE_INCENTIVES_TAB,
     WIND_ZONE_TABS,
     wind_zone_tab_category,
     build_map_config,
     env_dataset_tab_available,
+    state_incentives_of,
     HURRICANE_BUFFER_KM,
     _buffer_geojson,
     _get_bounds as _section_bounds,
@@ -97,6 +99,7 @@ TABBED_SCREENSHOT_KEYS: List[Tuple[str, str, str]] = [
     ("financial_incentives", "low-income", "low-income"),
     ("financial_incentives", "energy-community", "energy-community"),
     ("financial_incentives", "opportunity-zones", "opportunity-zones"),
+    ("financial_incentives", "state-incentives", "state-incentives"),
     ("aviation_communication_compliance", "aviation-communication-compliance", "aviation-communication-compliance"),
     ("aviation_communication_compliance", "fcc", "fcc"),
     ("aviation_communication_compliance", "faa-notice-criteria", "faa-notice-criteria"),
@@ -662,6 +665,16 @@ def _capture_notice_criteria_tab(
     return isinstance(notice, dict) and bool(notice.get("screened_points") or notice.get("nearby_airports"))
 
 
+def _capture_state_incentives_tab(
+    results: Dict[str, Any],
+    section_data: Optional[Dict[str, Any]] = None,
+) -> bool:
+    """Only projects with a Solar and/or BESS part get the State Incentives map (not data center only)."""
+    payload = section_data if isinstance(section_data, dict) else results.get("financial_incentives")
+    data = payload.get("data") if isinstance(payload, dict) and isinstance(payload.get("data"), dict) else payload
+    return state_incentives_of(data) is not None
+
+
 def _capture_wind_zone_tab(
     results: Dict[str, Any],
     section_data: Optional[Dict[str, Any]] = None,
@@ -698,6 +711,8 @@ def _targets_for_section(
             if tab_id in WIND_ZONE_TABS and not _capture_wind_zone_tab(results, tab_id=tab_id):
                 continue
             if tab_id == "faa-notice-criteria" and not _capture_notice_criteria_tab(results):
+                continue
+            if tab_id == STATE_INCENTIVES_TAB and not _capture_state_incentives_tab(results):
                 continue
             if tab_id in ENV_DATASET_TABS and not _capture_env_dataset_tab(tab_id, results, section_id=sec_id):
                 continue
@@ -1152,6 +1167,8 @@ async def _capture_tabbed_section_with_page(
         if tab_id in WIND_ZONE_TABS and not _capture_wind_zone_tab(results, section_data, tab_id):
             continue
         if tab_id == "faa-notice-criteria" and not _capture_notice_criteria_tab(results, section_data):
+            continue
+        if tab_id == STATE_INCENTIVES_TAB and not _capture_state_incentives_tab(results, section_data):
             continue
         if tab_id in ENV_DATASET_TABS and not _capture_env_dataset_tab(tab_id, results, section_data, sec_id):
             continue

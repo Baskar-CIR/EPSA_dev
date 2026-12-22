@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import { reportStateIncentives } from './stateIncentivesReport';
 import { toast } from "sonner";
 import { ExecutiveSummaryData } from "./report";
 import { extractSentiment } from "../sections/CountySentimentAnalysis";
@@ -1924,6 +1925,8 @@ export async function generateReport(
           },
           tableData: opportunityZonesTableData,   // explicit table data used by PDF processor
         },
+        // State incentive programs for the project's Solar / BESS parts (none for data center only)
+        stateIncentivesData: reportStateIncentives(sectionData?.data) ?? undefined,
         // Include all three screenshots
         lowIncomeScreenshot: screenshots["low-income"],
         energyCommunityScreenshot: screenshots["energy-community"],

@@ -1727,6 +1727,11 @@ def build_map_config(
                         },
                     }
                 )
+    elif section_id == "financial_incentives" and tab_id == STATE_INCENTIVES_TAB:
+        # The project's state shaded by its number of programs, like the map's Incentives layer.
+        si = state_incentives_of(data)
+        if si:
+            layers.extend(_state_incentives_layers(si))
     elif section_id == "financial_incentives" and tab_id:
         overlay = _extract_generic_overlay(section_id, data, tab_id)
         if overlay and overlay.get("features"):
@@ -2054,6 +2059,8 @@ def build_map_config(
         legend = _build_protected_species_legend(data)
     if section_id == "soil_survey" and tab_id == "farmland_classification":
         legend = _build_soil_farmland_legend(data) or legend
+    if section_id == "financial_incentives" and tab_id == STATE_INCENTIVES_TAB and state_incentives_of(data):
+        legend = _state_incentives_legend(state_incentives_of(data))
     aoi_fill_opacity = AOI_FILL_OPACITY
 
     config = {
@@ -2073,6 +2080,63 @@ def build_map_config(
         "inset": compute_inset_config(section_id, layers, bounds),
     }
     return config
+
+
+STATE_INCENTIVES_TAB = "state-incentives"
+_STATE_INCENTIVE_TECH_LABELS = {"solar": "Solar", "bess": "BESS"}
+
+
+def state_incentives_of(data: Any) -> Optional[Dict[str, Any]]:
+    """``stateIncentives`` of the financial incentives result when the project has a Solar
+    and/or BESS part and its state polygon is known; else None (no tab, no screenshot)."""
+    si = data.get("stateIncentives") if isinstance(data, dict) else None
+    if not isinstance(si, dict):
+        return None
+    technologies = [t for t in (si.get("technologies") or []) if t in _STATE_INCENTIVE_TECH_LABELS]
+    fc = si.get("state_geojson")
+    if not technologies or not (isinstance(fc, dict) and fc.get("features")):
+        return None
+    return si
+
+
+def _state_incentives_layers(si: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The project's state shaded like the map's Incentives layer, outlined and labelled."""
+    from app.services.state_incentives_map import incentive_color
+
+    features = []
+    for f in si["state_geojson"].get("features") or []:
+        props = dict(f.get("properties") or {})
+        props["fillColor"] = props.get("fillColor") or incentive_color(props.get("incentive_count"))
+        features.append({"type": "Feature", "geometry": f.get("geometry"), "properties": props})
+    fc = {"type": "FeatureCollection", "features": features}
+    return [
+        {"data": fc, "paint": {"fill-color": ["get", "fillColor"], "fill-opacity": 0.55}},
+        {"data": fc, "line": {"line-color": "#1F2937", "line-width": 2.5}},
+    ]
+
+
+def _state_incentives_legend(si: Dict[str, Any]) -> Dict[str, Any]:
+    """The state's colour with its program count per technology, e.g. "Colorado: 22 Solar programs"."""
+    feature = (si["state_geojson"].get("features") or [{}])[0]
+    props = feature.get("properties") or {}
+    from app.services.state_incentives_map import incentive_color
+
+    state = si.get("state_name") or props.get("name") or "State"
+    programs = si.get("programs") if isinstance(si.get("programs"), dict) else {}
+    parts = []
+    for tech in si.get("technologies") or []:
+        if tech in _STATE_INCENTIVE_TECH_LABELS:
+            n = len(programs.get(tech) or [])
+            parts.append(f"{n} {_STATE_INCENTIVE_TECH_LABELS[tech]} program{'s' if n != 1 else ''}")
+    return {
+        "title": "State Incentives",
+        "items": [
+            {
+                "color": props.get("fillColor") or incentive_color(props.get("incentive_count")),
+                "label": f"{state}: {', '.join(parts)}" if parts else state,
+            }
+        ],
+    }
 
 
 def get_legend_for_section(section_id: str, tab_id: Optional[str]) -> Optional[Dict[str, Any]]:

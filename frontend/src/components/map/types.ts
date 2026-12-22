@@ -60,6 +60,7 @@ export interface LayerState {
   csaBess: boolean;
   csaDc: boolean;
   csaSolar: boolean;
+  incentives: boolean;
   earthquakeHazard: boolean;
   stateWetlandCoverage: boolean;
   waterBodies: boolean;

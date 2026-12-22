@@ -49,7 +49,7 @@ PACK_LAYER_COUNTS: Dict[str, int] = {
     FREE_PACK: 3,
     EXPLORER_PACK: 22,
     INFRASTRUCTURE_PACK: 29,
-    MARKET_INTELLIGENCE_PACK: 16,
+    MARKET_INTELLIGENCE_PACK: 17,
 }
 
 # Billing options, straight from the A3 Plan Matrix columns.
@@ -195,6 +195,7 @@ PACK_LAYER_KEYS: Dict[str, Tuple[str, ...]] = {
         "hailRisk",
         "windSpeed",
         "zoning",
+        "incentives",
     ),
 }
 

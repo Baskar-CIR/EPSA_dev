@@ -18,6 +18,7 @@ from app.api.v1.endpoints import datacenters
 from app.api.v1.endpoints import report_builder
 from app.api.v1.endpoints import project_sharing
 from app.api.v1.endpoints import admin_users
+from app.api.v1.endpoints import state_incentives_map
 
 api_router = APIRouter()
 api_router.include_router(health.router, prefix="/health", tags=["health"])
@@ -34,6 +35,7 @@ api_router.include_router(parcel_analysis.router, prefix="/parcels", tags=["parc
 api_router.include_router(zoning.router, prefix="/zoning", tags=["zoning"])
 api_router.include_router(county_sentiment.router, prefix="/county-sentiment", tags=["county-sentiment"])
 api_router.include_router(county_sentiment_map.router, prefix="/county-sentiment", tags=["county-sentiment"])
+api_router.include_router(state_incentives_map.router, prefix="/state-incentives", tags=["state-incentives"])
 
 # Organizations management
 api_router.include_router(organizations.router, prefix="/organizations", tags=["organizations"])

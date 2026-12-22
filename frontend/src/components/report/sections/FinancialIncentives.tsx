@@ -4,6 +4,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useReportStore } from '../../../stores/reportStore';
 import { useTabContext } from '../contexts/TabContext';
 import { energyCommunityFillColor, energyCommunityStatusMessage } from '../utils/energyCommunityMapUtils';
+import { STATE_INCENTIVES_TAB_ID, reportStateIncentives } from '../utils/stateIncentivesReport';
+import { StateIncentivesReport } from '../components/StateIncentivesReport';
 // Consumes split payload provided by backend stream: { lowIncome: FC, energyCommunity: FC }
 
 interface FeatureProperties {
@@ -15,10 +17,12 @@ interface Feature {
   properties: FeatureProperties;
 }
 
+type FinancialTab = "low-income" | "energy-community" | "opportunity-zones" | typeof STATE_INCENTIVES_TAB_ID;
+
 export const FinancialIncentives: React.FC = () => {
   const sections = useReportStore((state) => state.reportData.sections);
   const screenshots = useReportStore((state) => state.reportData.screenshots) as Record<string, string>;
-  const [financialTab, setFinancialTab] = useState<"low-income" | "energy-community" | "opportunity-zones">("low-income");
+  const [financialTab, setFinancialTab] = useState<FinancialTab>("low-income");
   const { setCurrentTab } = useTabContext();
 
   useEffect(() => {
@@ -35,6 +39,9 @@ export const FinancialIncentives: React.FC = () => {
   if (!fiData || (!lowIncomeFC && !energyCommunityFC && !opportunityZonesFC)) {
     return <ShimmerEffect />;
   }
+
+  // State Incentives shows only for projects with a Solar and/or BESS part.
+  const stateIncentives = reportStateIncentives(fiData);
 
   // Financial Incentives layer definitions
   const lowIncomeLayers = [
@@ -61,7 +68,7 @@ export const FinancialIncentives: React.FC = () => {
   };
 
   const handleTabChange = (tab: string) => {
-    setFinancialTab(tab as "low-income" | "energy-community" | "opportunity-zones");
+    setFinancialTab(tab as FinancialTab);
     setCurrentTab(tab);
   };
 
@@ -99,10 +106,10 @@ export const FinancialIncentives: React.FC = () => {
         if (s) symSet.add(s);
       });
       return Array.from(symSet);
-    } else {
-      // For Opportunity Zones tab
+    } else if (financialTab === 'opportunity-zones') {
       return ['CDFI Opportunity Zones'];
     }
+    return [];
   };
 
   const currentTabLayerNames = getCurrentTabLayerNames();
@@ -121,6 +128,7 @@ export const FinancialIncentives: React.FC = () => {
         <TabsTrigger value="low-income">Low-Income Community Analysis</TabsTrigger>
         <TabsTrigger value="energy-community">Energy Community Analysis</TabsTrigger>
         <TabsTrigger value="opportunity-zones">CDFI Opportunity Zones</TabsTrigger>
+        {stateIncentives && <TabsTrigger value={STATE_INCENTIVES_TAB_ID}>State Incentives</TabsTrigger>}
       </TabsList>
 
       <TabsContent value="low-income" className="mt-4">
@@ -335,6 +343,12 @@ export const FinancialIncentives: React.FC = () => {
         </div>
         </div>
       </TabsContent>
+
+      {stateIncentives && (
+        <TabsContent value={STATE_INCENTIVES_TAB_ID} className="mt-4">
+          <StateIncentivesReport data={stateIncentives} screenshot={screenshots?.[STATE_INCENTIVES_TAB_ID]} />
+        </TabsContent>
+      )}
     </Tabs>
   </div>
   );

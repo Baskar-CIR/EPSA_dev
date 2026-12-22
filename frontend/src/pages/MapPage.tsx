@@ -50,6 +50,7 @@ import {
   validateDisplayNameWithMax,
 } from '@/schemas/displayName';
 import { SentimentAnalysisLargePopup } from '@/components/map/popup/SentimentAnalysisLargePopup';
+import { StateIncentivesLargePopup } from '@/components/map/popup/StateIncentivesLargePopup';
 import { ProjectTypeSelect } from '@/components/project/ProjectTypeSelect';
 import { ProjectTypeTag } from '@/components/project/ProjectTypeTag';
 import { fromTypeSelection, toTypeSelection, type ProjectType, type ProjectTypeSelection } from '@/constants/projectTypes';
@@ -236,7 +237,7 @@ export default function MapPage() {
   // Layer manager for handling parcel layers and popups
     // Disable map layer click/popup interactions while draw/measure tools are active
     const interactionsDisabled = activeTool === 'draw' || activeTool === 'measure';
-    const { layerStates, handleLayerToggle, restoreVisibleLayers, sentimentPopupData, closeSentimentPopup, lockedLayer, dismissLockedLayer  } = useLayerManager(lmMap, { disableInteractions: interactionsDisabled });
+    const { layerStates, handleLayerToggle, restoreVisibleLayers, sentimentPopupData, closeSentimentPopup, incentivesPopupTarget, closeIncentivesPopup, lockedLayer, dismissLockedLayer  } = useLayerManager(lmMap, { disableInteractions: interactionsDisabled });
   
   const layerStatesRef = useRef(layerStates);
     useEffect(() => {
@@ -1702,6 +1703,9 @@ basemapControlRef.current = basemapControl;
             feature={sentimentPopupData.feature}
           />
         )}
+
+        {/* Large State Energy Incentives popup */}
+        <StateIncentivesLargePopup target={incentivesPopupTarget} onClose={closeIncentivesPopup} />
 
         {/* Basic plans: a layer outside the packs they hold prompts instead of toggling */}
         <LayerLockedDialog

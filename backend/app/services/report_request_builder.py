@@ -808,6 +808,36 @@ def _opportunity_zones_payload(src: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _state_incentives_payload(data: Any) -> Dict[str, Any]:
+    """``stateIncentives`` of the financial incentives result, for the State Incentives subsection.
+
+    Only the project's own technologies are kept (Solar, BESS or both); a report generated
+    before state incentives existed, or for a data-center-only project, has none.
+    """
+    if not isinstance(data, dict):
+        return {}
+    src = data.get("stateIncentives")
+    if not isinstance(src, dict) and isinstance(data.get("financialIncentivesData"), dict):
+        src = data["financialIncentivesData"].get("stateIncentives")
+    if not isinstance(src, dict):
+        return {}
+    technologies = [t for t in (src.get("technologies") or []) if t in ("solar", "bess")]
+    if not technologies:
+        return {}
+    programs = src.get("programs") if isinstance(src.get("programs"), dict) else {}
+    return {
+        "stateIncentivesData": {
+            "state_code": src.get("state_code"),
+            "state_name": src.get("state_name"),
+            "message": src.get("message"),
+            "technologies": technologies,
+            "programs": {
+                t: [p for p in (programs.get(t) or []) if isinstance(p, dict)] for t in technologies
+            },
+        }
+    }
+
+
 def _normalize_financial_payload(data: Any) -> Dict[str, Any]:
     """Normalize financial incentives payload to list rows + screenshots."""
     if not isinstance(data, dict):
@@ -1926,6 +1956,7 @@ def build_report_request(
             )
         elif section_name == "financial-incentives" and isinstance(data, dict):
             section_dict.update(_normalize_financial_payload(data))
+            section_dict.update(_state_incentives_payload(data))
             section_dict["lowIncomeScreenshot"] = _pick_screenshot(
                 screenshots,
                 "low-income",
@@ -1950,6 +1981,13 @@ def build_report_request(
             )
             if isinstance(data, dict) and isinstance(data.get("opportunityZonesScreenshot"), str):
                 section_dict["opportunityZonesScreenshot"] = _resolve_screenshot_to_base64(data.get("opportunityZonesScreenshot"))
+            if section_dict.get("stateIncentivesData"):
+                section_dict["stateIncentivesScreenshot"] = _pick_screenshot(
+                    screenshots,
+                    "state-incentives",
+                    "financial_incentives_state_incentives",
+                    "financial-incentives-state-incentives",
+                )
         elif section_name == "hurricanes" and isinstance(data, dict):
             section_dict.update(_normalize_hurricane_payload(data))
         elif section_name == "permitting" and data is not None:

@@ -10,6 +10,7 @@ import { useLayerManager } from './hooks/useLayerManager';
 import { MyLayersPanel } from './MyLayersPanel';
 import {Radio,Tv,TowerControl,AlertTriangle,Cable,} from "lucide-react";
 import { FLOOD_ZONE_LEGEND } from '@/constants/floodZoneStyles';
+import { INCENTIVE_LEGEND_ITEMS } from './stateIncentives';
 
 interface LayerPanelProps {
   isOpen: boolean;
@@ -1370,7 +1371,7 @@ export const LayerPanel = ({ isOpen, onClose, map, layerStates: propLayerStates,
                   <LayerInfoContent
                     title="Market Intelligence Pack"
                     legendItems={[]}
-                    dataSource="16 layers - Demand, risk, incentives and sentiment."
+                    dataSource="17 layers - Demand, risk, incentives and sentiment."
                   />
                 }
                 checked={false}
@@ -1799,6 +1800,23 @@ export const LayerPanel = ({ isOpen, onClose, map, layerStates: propLayerStates,
                     />
                   )}
                 </ul>
+              )}
+
+              {(!isSearching || labelMatches("Incentives")) && (
+                <LayerItem
+                  icon={<HandCoins className="w-4 h-4" />}
+                  label="Incentives"
+                  tooltipText="State energy incentive programs for Solar and BESS projects. Click a state to see its programs and switch between Solar and BESS."
+                  popoverContent={
+                    <LayerInfoContent
+                      title="State Energy Incentives"
+                      legendItems={INCENTIVE_LEGEND_ITEMS}
+                      dataSource="EPSA State Energy Incentives Database"
+                    />
+                  }
+                  checked={layerStates.incentives}
+                  onCheckedChange={() => handleLayerToggle('incentives')}
+                />
               )}
                 </ul>
               )}

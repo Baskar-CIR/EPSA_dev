@@ -7,6 +7,8 @@ This processor handles the Financial Incentives section:
 And its subsections:
 15.1 - Low-Income Community Analysis
 15.2 - Energy Community Analysis
+15.3 - CDFI Opportunity Zones
+15.4 - State Incentives (Solar and/or BESS projects only)
 
 Replicates exact logic from reports.py with modular integration, 
 consistent fonts, and asterisk removal.
@@ -14,6 +16,7 @@ consistent fonts, and asterisk removal.
 
 import logging
 import base64
+from html import escape
 import re
 from typing import List, Optional, Any
 from io import BytesIO
@@ -38,6 +41,74 @@ except ImportError:
     from pdf_constants import TARGET_WIDTH, TARGET_HEIGHT
 
 logger = logging.getLogger(__name__)
+
+STATE_INCENTIVE_TECH_LABELS = {"solar": "Solar", "bess": "BESS"}
+# Program detail fields shown in the "Key Terms" column, most useful first.
+STATE_INCENTIVE_KEY_TERMS = (
+    "Incentive Amount",
+    "Maximum Incentive",
+    "Maximum Loan",
+    "Interest Rate",
+    "Loan Term",
+    "Eligible System Size",
+    "Terms",
+    "Duration",
+)
+_MAX_KEY_TERMS = 3
+_MAX_TERM_CHARS = 220
+
+
+def _pdf_text(value: Any) -> str:
+    """Plain text made safe for a ReportLab Paragraph; line breaks kept."""
+    text = re.sub(r"\s*\n\s*", "\n", str(value or "").strip())
+    return escape(text).replace("\n", "<br/>")
+
+
+def _program_parameters(program: dict) -> List[dict]:
+    """The program's parameter_sets amounts as ``{label, value}`` rows.
+
+    Reports built before ``parameters`` was added still carry ``raw_data``, so they are
+    read from there when the field is missing.
+    """
+    rows = program.get("parameters")
+    if isinstance(rows, list):
+        return [r for r in rows if isinstance(r, dict)]
+    raw = program.get("raw_data") if isinstance(program.get("raw_data"), dict) else {}
+    try:
+        from app.services.incentive_parameters import parameter_rows
+    except ImportError:  # standalone PDF tooling without the app package
+        return []
+    return parameter_rows(raw.get("parameter_sets"))
+
+
+def _key_terms(details: Any, parameters: Optional[List[dict]] = None) -> str:
+    """Up to three key terms: the program's details first, then its parameter_sets amounts."""
+    present = (
+        {str(k): v for k, v in details.items() if str(v or "").strip()} if isinstance(details, dict) else {}
+    )
+    ordered = [k for k in STATE_INCENTIVE_KEY_TERMS if k in present]
+    ordered += [k for k in present if k not in ordered]
+    terms = [(key, str(present[key]).strip()) for key in ordered]
+    terms += [
+        (str(row.get("label") or "Value"), str(row.get("value") or "").strip())
+        for row in (parameters or [])
+        if str(row.get("value") or "").strip()
+    ]
+    lines = []
+    for key, value in terms[:_MAX_KEY_TERMS]:
+        if len(value) > _MAX_TERM_CHARS:
+            value = value[:_MAX_TERM_CHARS].rsplit(" ", 1)[0] + "…"
+        lines.append(f"<b>{escape(key)}:</b> {_pdf_text(value)}")
+    return "<br/>".join(lines)
+
+
+def _program_cell(program: dict) -> str:
+    name = _pdf_text(program.get("name") or "Unnamed program")
+    website = str(program.get("website") or "").strip()
+    if website.lower().startswith(("http://", "https://")):
+        return f'<link href="{escape(website, quote=True)}" color="#0099CC">{name}</link>'
+    return name
+
 
 def clean_asterisks(text: str) -> str:
     """Remove all asterisk formatting from text."""
@@ -397,6 +468,106 @@ class FinancialIncentivesProcessor(BasePDFProcessor):
             )
         
         financial_content.append(Paragraph(clean_asterisks(oz_conclusion), self.content_style))
+
+        # SUBSECTION 4: STATE INCENTIVES (only for projects with a Solar and/or BESS part)
+        financial_content.extend(
+            self._state_incentives_content(section.stateIncentivesData, section.stateIncentivesScreenshot)
+        )
         
         logger.info(f"=== FINANCIAL INCENTIVES COMPLETED - {len(financial_content)} content items ===")
-        return financial_content 
+        return financial_content
+
+    def _state_incentives_content(self, data: Optional[dict], screenshot: Optional[str] = None) -> List[Flowable]:
+        """State incentive programs that apply to the project's Solar and/or BESS parts.
+
+        Nothing is added when the report has no state incentives (a data-center-only
+        project, or a report generated before they were added).
+        """
+        if not isinstance(data, dict):
+            return []
+        technologies = [t for t in (data.get("technologies") or []) if t in STATE_INCENTIVE_TECH_LABELS]
+        if not technologies:
+            return []
+        programs_by_tech = data.get("programs") if isinstance(data.get("programs"), dict) else {}
+        state_name = str(data.get("state_name") or data.get("state_code") or "the project's state")
+        tech_phrase = " and ".join(STATE_INCENTIVE_TECH_LABELS[t] for t in technologies)
+
+        content: List[Flowable] = [PageBreakIfNotEmpty()]
+        title = self.add_numbered_subsection("State Incentives")
+        heading = Paragraph(title, self.subsection_style)
+        heading._bookmark_key = f"subsection_{self.get_section_name()}_{self.subsection_counter}"
+        heading._bookmark_type = "subsection"
+        content += [heading, Spacer(1, 0.1 * inch)]
+        if not (data.get("state_code") or data.get("state_name")):
+            # The project's location did not name a state we know: say so rather than
+            # reporting that the state has no programs.
+            message = str(data.get("message") or "").strip() or (
+                "The project's state could not be determined, so its state incentive programs "
+                "could not be looked up."
+            )
+            content.append(Paragraph(escape(message), self.content_style))
+            return content
+        content.append(Paragraph(
+            f"In addition to federal incentives, states offer their own programs for clean energy projects, "
+            f"such as tax credits and exemptions, rebates, grants, loans and performance-based incentives. "
+            f"The programs below are offered in {escape(state_name)} for {tech_phrase} projects. "
+            f"Eligibility, amounts and deadlines change often; confirm the current terms with the program "
+            f"administrator before relying on an incentive.",
+            self.content_style,
+        ))
+        content.append(Spacer(1, 0.1 * inch))
+        content.extend(self._state_incentives_figure(screenshot, state_name))
+
+        for tech in technologies:
+            label = STATE_INCENTIVE_TECH_LABELS[tech]
+            programs = [p for p in (programs_by_tech.get(tech) or []) if isinstance(p, dict)]
+            if not programs:
+                content.append(Paragraph(
+                    f"No state incentive programs for {label} projects were found in {escape(state_name)}.",
+                    self.content_style,
+                ))
+                continue
+            count = len(programs)
+            content.append(Paragraph(
+                f"{count} state incentive program{'s' if count != 1 else ''} in {escape(state_name)} "
+                f"appl{'y' if count != 1 else 'ies'} to {label} projects.",
+                self.content_style,
+            ))
+            rows = [
+                [
+                    _program_cell(p),
+                    _pdf_text(p.get("incentive_type")),
+                    _pdf_text(p.get("applicable_sector")),
+                    _key_terms(p.get("details"), _program_parameters(p)) or "Refer to program website",
+                ]
+                for p in programs
+            ]
+            table_flowables = self.report_table(
+                ["Program", "Incentive Type", "Applicable Sector", "Key Terms"],
+                rows,
+                key=f"state_incentives_{tech}",
+                title=f"{label} incentive programs in {escape(state_name)}",
+                widths=[0.27, 0.19, 0.20, 0.34],
+            )
+            # The count line and the caption move to the next page with the table, never left alone.
+            content[-1].keepWithNext = 1
+            for flowable in table_flowables[:3]:  # spacer, caption, spacer
+                flowable.keepWithNext = 1
+            content += table_flowables
+        return content
+
+    def _state_incentives_figure(self, screenshot: Optional[str], state_name: str) -> List[Flowable]:
+        """The state shaded by its number of programs (same as the map's Incentives layer)."""
+        if not screenshot or not str(screenshot).strip() or str(screenshot).strip().upper() == "NA":
+            return []
+        img_stream = self.decode_and_save_image(screenshot)
+        if not img_stream:
+            return []
+        page_width = letter[0] - 1.5 * inch
+        scaled_height = TARGET_HEIGHT * (page_width / TARGET_WIDTH)
+        title = f"State incentive programs in {escape(state_name)}"
+        figure_number = self.state_manager.add_figure("state_incentives_analysis", title, self.get_section_name())
+        caption = Paragraph(f"{figure_number}: {title}", self.styles['FigureCaption'])
+        caption._bookmark_key = "figure_state_incentives_analysis"
+        caption._bookmark_type = "figure"
+        return [Image(img_stream, width=page_width, height=scaled_height), caption, Spacer(1, 0.15 * inch)]

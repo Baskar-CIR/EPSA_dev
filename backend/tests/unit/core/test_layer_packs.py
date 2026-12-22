@@ -17,12 +17,12 @@ class TestPackComposition:
         assert len(lp.PACK_LAYER_KEYS[lp.FREE_PACK]) == 3
         assert len(lp.PACK_LAYER_KEYS[lp.EXPLORER_PACK]) == 20
         assert len(lp.PACK_LAYER_KEYS[lp.INFRASTRUCTURE_PACK]) == 29
-        assert len(lp.PACK_LAYER_KEYS[lp.MARKET_INTELLIGENCE_PACK]) == 16
+        assert len(lp.PACK_LAYER_KEYS[lp.MARKET_INTELLIGENCE_PACK]) == 17
 
     def test_every_gateable_layer_belongs_to_exactly_one_pack(self):
         keys = [key for keys in lp.PACK_LAYER_KEYS.values() for key in keys]
-        assert len(keys) == 68
-        assert len(set(keys)) == 68
+        assert len(keys) == 69
+        assert len(set(keys)) == 69
 
     def test_free_layers_resolve_to_the_free_pack(self):
         for key in ("states", "counties", "parcels"):

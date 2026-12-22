@@ -60,6 +60,7 @@ EXPECTED_US_TABLES = {
     ("financial_incentives", "energy_community"): "public.energy_community",
     ("financial_incentives", "opportunity_zones"): "public.opportunity_zones",
     ("financial_incentives", "ec_lic"): "public.ec_lic",
+    ("financial_incentives", "state_incentives"): "public.statewise_energy_incentives",
     ("permitting", "state_boundary"): "public.state_boundary",
     ("permitting", "permitting"): "public.permitting",
     ("permitting", "permit_test"): "public.permit_test",

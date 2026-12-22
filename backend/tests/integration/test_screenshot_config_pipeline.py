@@ -284,6 +284,12 @@ class TestConfigPipelineAlignment:
                 "categories": [{"risk_category": "IV"}, {"risk_category": "II"}],
             }}}
         }
+        # A Solar project with a known state polygon gets the State Incentives map.
+        results["financial_incentives"] = {"data": {"stateIncentives": {
+            "technologies": ["solar"],
+            "state_geojson": {"type": "FeatureCollection", "features": [
+                {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-105.5, 39.0]}, "properties": {}}]},
+        }}}
         captured_keys = set()
         for section_id in tabbed_sections:
             for target_section, target_tab, _parcel in _targets_for_section(results, section_id):

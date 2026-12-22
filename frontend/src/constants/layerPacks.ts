@@ -124,6 +124,7 @@ export const PACK_LAYER_KEYS: Record<PackId, string[]> = {
     'hailRisk',
     'windSpeed',
     'zoning',
+    'incentives',
   ],
 };
 
@@ -205,6 +206,7 @@ export const LAYER_LABELS: Record<string, string> = {
   opportunityZones: 'Opportunity Zones',
   persistentPovertyCounty: 'Geographic Option 2 Persistent Poverty',
   zoning: 'Zoning',
+  incentives: 'Incentives',
 };
 
 export const LAYER_KEY_PACK: Record<string, PackId> = Object.entries(PACK_LAYER_KEYS).reduce(

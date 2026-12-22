@@ -3,6 +3,8 @@ import { ShimmerEffect } from '../components/shimmer';
 import { ScrollableTabs } from './ScrollableTabs';
 import { useTabContext } from '../contexts/TabContext';
 import { energyCommunityFillColor, energyCommunityStatusMessage } from '../utils/energyCommunityMapUtils';
+import { STATE_INCENTIVES_TAB_ID, reportStateIncentives } from '../utils/stateIncentivesReport';
+import { StateIncentivesReport } from '../components/StateIncentivesReport';
 
 interface Props {
   data: Record<string, any>;
@@ -33,10 +35,14 @@ export const FinancialIncentives: React.FC<Props> = ({ data, screenshots = {} })
     return <ShimmerEffect />;
   }
 
+  // State Incentives shows only for projects with a Solar and/or BESS part.
+  const stateIncentives = reportStateIncentives(data);
+
   const tabs = [
     { id: 'low-income', label: 'Low-Income Community' },
     { id: 'energy-community', label: 'Energy Community' },
     { id: 'opportunity-zones', label: 'Opportunity Zones' },
+    ...(stateIncentives ? [{ id: STATE_INCENTIVES_TAB_ID, label: 'State Incentives' }] : []),
   ];
 
   const lowIncomeLayers = [
@@ -86,9 +92,10 @@ export const FinancialIncentives: React.FC<Props> = ({ data, screenshots = {} })
         if (s) symSet.add(s);
       });
       return Array.from(symSet);
-    } else {
+    } else if (financialTab === 'opportunity-zones') {
       return ['CDFI Opportunity Zones'];
     }
+    return [];
   };
 
   const currentTabLayerNames = getCurrentTabLayerNames();
@@ -215,6 +222,10 @@ export const FinancialIncentives: React.FC<Props> = ({ data, screenshots = {} })
             </div>
           )}
         </div>
+      )}
+
+      {financialTab === STATE_INCENTIVES_TAB_ID && stateIncentives && (
+        <StateIncentivesReport data={stateIncentives} screenshot={screenshots[STATE_INCENTIVES_TAB_ID]} />
       )}
     </div>
   );

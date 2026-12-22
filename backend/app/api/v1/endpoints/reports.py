@@ -1332,6 +1332,7 @@ _TABBED_SCREENSHOT_KEYS = [
     ("financial_incentives", "low-income", "low-income"),
     ("financial_incentives", "energy-community", "energy-community"),
     ("financial_incentives", "opportunity-zones", "opportunity-zones"),
+    ("financial_incentives", "state-incentives", "state-incentives"),
     ("aviation_communication_compliance", "aviation-communication-compliance", "aviation-communication-compliance"),
     ("aviation_communication_compliance", "fcc", "fcc"),
     ("aviation_communication_compliance", "faa-notice-criteria", "faa-notice-criteria"),

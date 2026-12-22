@@ -150,3 +150,74 @@ def test_financial_payload_uses_qualification_status_not_county_name():
     assert "Webb" not in by_type["Energy Community"]["layer_name"]
     tracts = [row["name"] for row in payload["opportunityZonesData"]["tableData"]]
     assert tracts == ["Census Tract 18.15", "Census Tract 17.10"]
+
+
+def _financial_section(request):
+    return next(s for s in request.sections if s.sectionName == "financial-incentives")
+
+
+def test_financial_incentives_carry_state_incentives_for_the_project_technologies():
+    state_incentives = {
+        "state_code": "SC",
+        "state_name": "South Carolina",
+        "technologies": ["solar", "bess"],
+        "programs": {
+            "solar": [{"name": "Santee Cooper Rebate", "incentive_type": "Rebate Program"}],
+            "bess": [],
+            "wind": [{"name": "ignored"}],
+        },
+    }
+    request = build_report_request(
+        {
+            "project_type": "solar",
+            "sections": {
+                "financial_incentives": {
+                    "data": {
+                        "lowIncome": {"features": []},
+                        "energyCommunity": {"features": []},
+                        "opportunityZones": {"features": []},
+                        "stateIncentives": state_incentives,
+                    }
+                }
+            },
+        },
+        "Demo",
+        "SC",
+        "pdf",
+    )
+    data = _financial_section(request).stateIncentivesData
+    assert data["state_name"] == "South Carolina"
+    assert data["technologies"] == ["solar", "bess"]
+    assert data["programs"] == {"solar": [{"name": "Santee Cooper Rebate", "incentive_type": "Rebate Program"}],
+                                "bess": []}
+
+
+def test_financial_incentives_without_state_incentives_leave_them_out():
+    for state_incentives in (None, {"technologies": [], "programs": {}, "message": "No state incentives"}):
+        request = build_report_request(
+            {"project_type": "datacenter",
+             "sections": {"financial_incentives": {"data": {"lowIncome": {"features": []},
+                                                            "stateIncentives": state_incentives}}}},
+            "Demo", "SC", "pdf",
+        )
+        assert _financial_section(request).stateIncentivesData is None
+
+
+def test_state_incentives_screenshot_is_attached_only_with_state_incentives(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.report_request_builder._resolve_screenshot_to_base64",
+        lambda val: f"data:image/jpeg;base64,{val}",
+    )
+    si = {"state_name": "Colorado", "technologies": ["solar"], "programs": {"solar": []}}
+
+    def build(data):
+        return _financial_section(build_report_request(
+            {"project_type": "solar", "sections": {"financial_incentives": {"data": data}},
+             "screenshots": {"state-incentives": "projects/p/si.jpg"}},
+            "Demo", "CO", "pdf",
+        ))
+
+    assert build({"lowIncome": {"features": []}, "stateIncentives": si}).stateIncentivesScreenshot == (
+        "data:image/jpeg;base64,projects/p/si.jpg"
+    )
+    assert build({"lowIncome": {"features": []}}).stateIncentivesScreenshot is None

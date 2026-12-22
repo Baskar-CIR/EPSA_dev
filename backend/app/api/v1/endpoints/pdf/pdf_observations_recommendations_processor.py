@@ -6,6 +6,7 @@ request data using the provided template, and inserts it before References.
 """
 
 from app.services.project_types import project_types
+import html
 import logging
 import re
 from typing import List, Dict, Any, Optional
@@ -3833,7 +3834,10 @@ class ObservationsRecommendationsProcessor(BasePDFProcessor):
         
         incentives = getattr(financial_section, 'financialIncentivesData', None) or []
         if not incentives:
-            return "No financial incentive opportunities were identified for this site."
+            state_sentence, has_state_programs = self._state_incentives_sentence(financial_section)
+            if has_state_programs:
+                return "No federal financial incentive designations were identified for this site." + state_sentence
+            return "No financial incentive opportunities were identified for this site." + state_sentence
         
         # Check if the site qualifies for Energy Community incentives
         qualifies_energy_community = False
@@ -3957,13 +3961,57 @@ class ObservationsRecommendationsProcessor(BasePDFProcessor):
             not_qualifiable_bold = self._b("not being qualifiable for the New Markets Tax Credit")
             summary += f" Furthermore, the subject location {no_tract_bold}, thus {not_qualifiable_bold}."
         
-        # Update final sentence based on all three designations
-        if qualifies_low_income or qualifies_energy_community or (opportunity_zones_features and len(opportunity_zones_features) > 0):
+        # State Incentives (Solar and/or BESS projects only)
+        state_sentence, has_state_programs = self._state_incentives_sentence(financial_section)
+        summary += state_sentence
+
+        # Update final sentence based on the three designations and the state programs
+        if (
+            qualifies_low_income
+            or qualifies_energy_community
+            or (opportunity_zones_features and len(opportunity_zones_features) > 0)
+            or has_state_programs
+        ):
             summary += " These designations may open up opportunities for financial incentives and tax credits to offset the cost of project development."
         else:
             summary += " These designations may not open up opportunities for financial incentives and tax credits to offset the cost of project development."
-        
+
         return summary
+
+    def _state_incentives_sentence(self, financial_section: Any) -> tuple[str, bool]:
+        """Sentence on the state's incentive programs for the project's Solar / BESS parts.
+
+        Returns ("", False) for a data-center-only project or a report generated before
+        State Incentives existed (no ``stateIncentivesData``). The bool says whether any
+        program applies.
+        """
+        data = getattr(financial_section, "stateIncentivesData", None)
+        if not isinstance(data, dict):
+            return "", False
+        labels = {"solar": "Solar", "bess": "BESS"}
+        technologies = [t for t in (data.get("technologies") or []) if t in labels]
+        if not technologies:
+            return "", False
+        programs = data.get("programs") if isinstance(data.get("programs"), dict) else {}
+        state = html.escape(str(data.get("state_name") or data.get("state_code") or "the state"))
+        counts = [(labels[t], len(programs.get(t) or [])) for t in technologies]
+        found = [(label, n) for label, n in counts if n > 0]
+        missing = [label for label, n in counts if n == 0]
+
+        sentence = ""
+        if found:
+            parts = []
+            for i, (label, n) in enumerate(found):
+                noun = f"state incentive program{'s' if n != 1 else ''} for {label} projects" if i == 0 else f"for {label} projects"
+                parts.append(self._b(f"{n} {noun}"))
+            sentence = f" In addition, {self._b(state)} offers {' and '.join(parts)}"
+            sentence += ", such as tax credits and exemptions, rebates, grants and loans, that may apply to this project."
+        if missing:
+            sentence += (
+                f" No {self._b('state incentive programs for ' + ' or '.join(missing) + ' projects')} "
+                f"were found in {self._b(state)}."
+            )
+        return sentence, bool(found)
 
     def _build_hurricane_summary(self, hurricane_section: Any) -> str:
         """Build hurricane analysis summary using notebook logic."""

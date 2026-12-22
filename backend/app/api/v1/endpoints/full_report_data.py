@@ -347,6 +347,19 @@ ENVIRONMENTAL_DATASET_TABS: Dict[str, tuple] = {
 }
 
 
+def _state_incentives_for_report(state_code: str, project_type: str,
+                                 project_components: Optional[List[str]]) -> Dict[str, Any]:
+    """State incentive programs for the project's Solar / BESS parts (own session: runs in a thread)."""
+    from app.core.database import SessionLocal
+    from app.services.state_incentives_map import fetch_report_state_incentives
+
+    db = SessionLocal()
+    try:
+        return fetch_report_state_incentives(db, state_code, project_type, project_components)
+    finally:
+        db.close()
+
+
 async def _water_wells(project_id: str) -> Dict[str, Any]:
     """Water Wells section: groundwater wells near the site (the block the map tab and PDF read)."""
     return {'water_wells_analysis': await environmental.analyze_water_wells(project_id)}
@@ -1162,7 +1175,20 @@ async def generate_report_events(request: FullReportRequest, geojson: Dict[str, 
                 logger.warning(f"Opportunity Zones fetch failed: {e}")
                 oz_resp = { 'type': 'FeatureCollection', 'features': [] }
 
-            return { 'lowIncome': lic_resp, 'energyCommunity': ec_resp, 'opportunityZones': oz_resp }
+            try:
+                state_incentives = await asyncio.to_thread(
+                    _state_incentives_for_report, state_code, project_type, project_components
+                )
+            except Exception as e:
+                logger.warning(f"State incentives fetch failed: {e}")
+                state_incentives = None
+
+            return {
+                'lowIncome': lic_resp,
+                'energyCommunity': ec_resp,
+                'opportunityZones': oz_resp,
+                'stateIncentives': state_incentives,
+            }
 
         # Process each priority group
         for priority in sorted(priority_groups.keys()):

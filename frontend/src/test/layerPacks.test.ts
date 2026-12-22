@@ -33,13 +33,13 @@ describe('layer pack catalog', () => {
     expect(PACK_LAYER_KEYS[FREE_PACK]).toHaveLength(3);
     expect(PACK_LAYER_KEYS[EXPLORER_PACK]).toHaveLength(20);
     expect(PACK_LAYER_KEYS[INFRASTRUCTURE_PACK]).toHaveLength(29);
-    expect(PACK_LAYER_KEYS[MARKET_INTELLIGENCE_PACK]).toHaveLength(16);
+    expect(PACK_LAYER_KEYS[MARKET_INTELLIGENCE_PACK]).toHaveLength(17);
   });
 
   it('assigns each layer to exactly one pack', () => {
     const keys = Object.values(PACK_LAYER_KEYS).flat();
-    expect(keys).toHaveLength(68);
-    expect(new Set(keys).size).toBe(68);
+    expect(keys).toHaveLength(69);
+    expect(new Set(keys).size).toBe(69);
   });
 
   it('covers every toggle in LayerPanel, and invents none', () => {
@@ -112,7 +112,7 @@ const ADVERTISED: Record<string, number> = {
   [FREE_PACK]: 3,
   [EXPLORER_PACK]: 22,
   [INFRASTRUCTURE_PACK]: 29,
-  [MARKET_INTELLIGENCE_PACK]: 16,
+  [MARKET_INTELLIGENCE_PACK]: 17,
 };
 
 describe('pack layer listings', () => {

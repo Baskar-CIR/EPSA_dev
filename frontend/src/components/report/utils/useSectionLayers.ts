@@ -10,6 +10,7 @@ import { ensureWindTurbineIcon } from '@/components/map/config/mapIcons';
 import { DATASET_TABS, datasetTabById, datasetTabFeatures } from './datasetTabs';
 import { api } from '@/lib/api';
 import { PENDING_EVENT } from './mapLoading';
+import { EXTRA_REPORT_TABS, STATE_INCENTIVES_TAB_ID, stateIncentivesMapFeatures } from './stateIncentivesReport';
 import { fetchGeoserver, GEOSERVER_BASE_URL } from '@/lib/geoserver';
 import { BasePopup, type GroupedProperties } from '@/components/map/BasePopup';
 import { processDatasetProperties, processWindSpeedProperties } from '@/components/map/popup/DatasetPopup';
@@ -999,6 +1000,14 @@ export const useSectionLayers = ({
         });
       } else if (tabId === 'energy-community' && data?.energyCommunity?.features) {
         data.energyCommunity.features.forEach((feature: any) => {
+          if (feature.geometry) {
+            addFeatureToBounds(feature, bounds);
+            hasData = true;
+          }
+        });
+      } else if (tabId === STATE_INCENTIVES_TAB_ID) {
+        // Zoom out to the whole state, like the State Incentives screenshot.
+        stateIncentivesMapFeatures(data).forEach((feature: any) => {
           if (feature.geometry) {
             addFeatureToBounds(feature, bounds);
             hasData = true;
@@ -3891,6 +3900,30 @@ export const useSectionLayers = ({
         }
         break;
 
+      case STATE_INCENTIVES_TAB_ID: {
+        // The project's state shaded by its number of programs, as in the map's Incentives layer.
+        const stateFeatures = stateIncentivesMapFeatures(data);
+        if (stateFeatures.length > 0) {
+          mapInstance.addSource('financial-incentives-source', {
+            type: 'geojson',
+            data: { type: 'FeatureCollection', features: stateFeatures },
+          });
+          mapInstance.addLayer({
+            id: 'financial-incentives-fill',
+            type: 'fill',
+            source: 'financial-incentives-source',
+            paint: { 'fill-color': ['get', 'fillColor'], 'fill-opacity': 0.55 },
+          });
+          mapInstance.addLayer({
+            id: 'financial-incentives-outline',
+            type: 'line',
+            source: 'financial-incentives-source',
+            paint: { 'line-color': '#1F2937', 'line-width': 2.5 },
+          });
+        }
+        break;
+      }
+
       case 'opportunity-zones':
         // Use split payload if available; fallback to legacy single collection
         const ozFC = data.opportunityZones?.features || data.features || [];
@@ -3987,7 +4020,9 @@ export const useSectionLayers = ({
       // For tabbed sections, validate the current tab against the section's tabs.
       const sectionData = reportSections[sectionId];
       const tabs = sectionConfig.tabs || [];
-      const isTab = (id?: string) => !!id && tabs.some(t => t.id === id);
+      // Report tabs whose screenshot only the backend worker captures, so they are not in SECTION_CONFIGS.
+      const extraTabs = EXTRA_REPORT_TABS[sectionId] || [];
+      const isTab = (id?: string) => !!id && (tabs.some(t => t.id === id) || extraTabs.includes(id));
       // On a section switch the shared tab still belongs to the previous section.
       const remembered = lastTabBySectionRef.current[sectionId];
       const tabIdToUse = !sectionChanged && isTab(currentTab)

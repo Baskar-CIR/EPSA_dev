@@ -334,9 +334,9 @@ class TestTabbedScreenshotKeys:
         tabs = [t for s, t, _ in TABBED_SCREENSHOT_KEYS if s == "soil_survey"]
         assert len(tabs) == 10
 
-    def test_financial_incentives_has_three_tabs(self):
+    def test_financial_incentives_has_four_tabs(self):
         tabs = [t for s, t, _ in TABBED_SCREENSHOT_KEYS if s == "financial_incentives"]
-        assert len(tabs) == 3
+        assert tabs == ["low-income", "energy-community", "opportunity-zones", "state-incentives"]
 
     def test_no_duplicate_screenshot_keys(self):
         keys = [k for _, _, k in TABBED_SCREENSHOT_KEYS]

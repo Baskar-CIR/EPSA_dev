@@ -1,5 +1,42 @@
 import { LayerConfig } from '../types';
 import { GEOSERVER_BASE_URL as GEOSERVER_URL } from '@/lib/geoserver';
+import {
+  incentiveFillColor,
+  INCENTIVES_FILL_LAYER_ID,
+  INCENTIVES_OUTLINE_LAYER_ID,
+  INCENTIVES_SOURCE_ID,
+} from '../stateIncentives';
+// State Energy Incentives (Market Intelligence → Incentives). Data is loaded from
+// /state-incentives/map/geojson when the layer is turned on (see stateIncentives.ts).
+const INCENTIVES_LAYER: LayerConfig = {
+  id: INCENTIVES_SOURCE_ID,
+  source: {
+    type: 'geojson',
+    data: { type: 'FeatureCollection', features: [] },
+    attribution: 'State energy incentives © EPSA',
+  },
+  layers: [
+    {
+      id: INCENTIVES_FILL_LAYER_ID,
+      type: 'fill',
+      source: INCENTIVES_SOURCE_ID,
+      paint: {
+        'fill-color': incentiveFillColor(),
+        'fill-opacity': 0.6,
+      },
+    },
+    {
+      id: INCENTIVES_OUTLINE_LAYER_ID,
+      type: 'line',
+      source: INCENTIVES_SOURCE_ID,
+      paint: {
+        'line-color': '#1F2937',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.5, 8, 1.5],
+        'line-opacity': 0.7,
+      },
+    },
+  ],
+};
 const buildWfsGeoJsonUrl = (wfsBaseUrl: string, typeName: string) => {
   const baseUrl = wfsBaseUrl.split('?')[0];
   // Consider &srsName=EPSG:3857 if GeoServer can output GeoJSON in Web Mercator directly for better Mapbox performance
@@ -2667,6 +2704,7 @@ archaeologicalPlaces: {
       }
     ]
   },
+  incentives: INCENTIVES_LAYER,
   ipac: {
     id: 'ipac-layer',
     source: {

@@ -68,3 +68,5 @@ frontend/wasm/pkg/
 frontend/wasm/pkg-tin-geo/
 **/.cargo/registry/
 **/.cargo/git/
+# graphify knowledge graph (local tooling output, rebuilt on demand)
+graphify-out/

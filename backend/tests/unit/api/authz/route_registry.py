@@ -74,6 +74,8 @@ ROUTES = {
     ("GET", f"{_V1}/county-sentiment/map/county"): (AUTH_NO_RESOURCE, "shared county data"),
     ("GET", f"{_V1}/county-sentiment/map/geojson"): (AUTH_NO_RESOURCE, "shared county data"),
     ("GET", f"{_V1}/county-sentiment/map/identify"): (AUTH_NO_RESOURCE, "shared county data"),
+    ("GET", f"{_V1}/state-incentives/map/geojson"): (AUTH_NO_RESOURCE, "shared state incentive data"),
+    ("GET", f"{_V1}/state-incentives/map/programs"): (AUTH_NO_RESOURCE, "shared state incentive data"),
     ("GET", f"{_V1}/hurricane/tiles/{{z}}/{{x}}/{{y}}.pbf"): (AUTH_NO_RESOURCE, "map tiles"),
     ("GET", f"{_V1}/geoserver/verify"): (AUTH_NO_RESOURCE, "entitlement-gated proxy"),
     ("GET", f"{_V1}/geoserver/epsa/wfs"): (AUTH_NO_RESOURCE, "entitlement-gated proxy"),
