@@ -20,6 +20,30 @@ interface UseAllSectionsResult {
 const SIGNED_URL_TTL_MS = 50 * 60 * 1000; // 50 min (signed URLs expire at 60)
 
 /**
+ * Chunked reports deliver every section screenshot, including the BESS
+ * distribution tab, on the manifest. Fall back to the section response or
+ * cache only when the manifest omitted that section.
+ */
+function resolveSectionScreenshots(
+  manifest: ReportManifest,
+  sectionId: string,
+  fallbackUrl: string | null | undefined,
+  fallbackScreenshots: Record<string, string> | undefined,
+): { screenshotUrl: string | null; screenshots: Record<string, string> } {
+  const fromManifest = manifest.section_screenshots?.[sectionId];
+  if (fromManifest) {
+    return {
+      screenshotUrl: fromManifest.screenshot_url ?? null,
+      screenshots: fromManifest.screenshots ?? {},
+    };
+  }
+  return {
+    screenshotUrl: fallbackUrl ?? null,
+    screenshots: fallbackScreenshots ?? {},
+  };
+}
+
+/**
  * Single source of truth for all report sections.
  * Fires ALL section requests in parallel via Promise.all — each one updates
  * state independently as it resolves (progressive rendering).
@@ -76,19 +100,27 @@ export function useAllSections(
             const urlsExpired = cacheAge > SIGNED_URL_TTL_MS;
 
             if (!urlsExpired) {
+              const shots = resolveSectionScreenshots(
+                manifest,
+                sectionId,
+                payload.screenshotUrl,
+                payload.screenshots,
+              );
               accumulated[sectionId] = {
                 section: payload.section,
-                screenshotUrl: payload.screenshotUrl ?? null,
-                screenshots: payload.screenshots ?? {},
+                screenshotUrl: shots.screenshotUrl,
+                screenshots: shots.screenshots,
               };
               updateState();
               return;
             }
-            // Data valid but URLs expired — show data instantly, refetch for URLs
+            // Data valid but cached URLs expired — show data and manifest screenshots
+            // now. The section endpoint no longer returns signed screenshot URLs.
+            const shots = resolveSectionScreenshots(manifest, sectionId, null, undefined);
             accumulated[sectionId] = {
               section: payload.section,
-              screenshotUrl: null,
-              screenshots: {},
+              screenshotUrl: shots.screenshotUrl,
+              screenshots: shots.screenshots,
             };
             updateState();
           }
@@ -110,9 +142,14 @@ export function useAllSections(
           sectionData = { data: resp.data as Record<string, unknown>, timing: { time_taken: 0, status: 'completed' } };
         }
 
-        const manifestSS = manifest.section_screenshots?.[sectionId];
-        const ssUrl = manifestSS?.screenshot_url ?? resp.screenshot_url ?? null;
-        const ssDict = manifestSS?.screenshots ?? resp.screenshots ?? {};
+        const shots = resolveSectionScreenshots(
+          manifest,
+          sectionId,
+          resp.screenshot_url,
+          resp.screenshots,
+        );
+        const ssUrl = shots.screenshotUrl;
+        const ssDict = shots.screenshots;
 
         accumulated[sectionId] = { section: sectionData, screenshotUrl: ssUrl, screenshots: ssDict };
         if (!cancelled) updateState();

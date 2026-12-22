@@ -769,6 +769,24 @@ export interface ElectricityPriceData {
   }>;
 }
 
+/** Full-set BESS totals stored with a bounded report payload (absent on older reports). */
+export interface BessDistributionTotals {
+  total_count?: number;
+  joined?: boolean;
+  line_count?: number;
+  segment_count?: number;
+  charging_segments?: number;
+  discharging_segments?: number;
+  other_segments?: number;
+  charging_lines?: number;
+  discharging_lines?: number;
+  other_lines?: number;
+  table_line_count?: number;
+  charging_table_lines?: number;
+  discharging_table_lines?: number;
+  other_table_lines?: number;
+}
+
 export interface ElectricalInfrastructureApiData {
   project_type: "small" | "large";
   capacity_mw_ac?: number;
@@ -777,8 +795,10 @@ export interface ElectricalInfrastructureApiData {
   };
   distribution_1mi?: {
     features: Feature<DistributionLineProperties>[];
+    /** Lines found within 1 mile; `features` holds only the shown subset on bounded reports. */
+    total_count?: number;
   };
-  bess_distribution_1mi?: {
+  bess_distribution_1mi?: BessDistributionTotals & {
     features: Feature<DistributionLineProperties>[];
   };
   distribution_2mi?: {

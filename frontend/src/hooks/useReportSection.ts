@@ -87,9 +87,10 @@ export function useReportSection(
             setSection(payload.section);
             setLoadedSectionId(sectionId);
 
-            if (!urlsExpired && (payload.screenshotUrl || payload.screenshots)) {
-              setScreenshotUrl(payload.screenshotUrl ?? null);
-              setScreenshots(payload.screenshots ?? {});
+            const fromManifest = manifest.section_screenshots?.[sectionId];
+            if (!urlsExpired && (fromManifest || payload.screenshotUrl || payload.screenshots)) {
+              setScreenshotUrl(fromManifest?.screenshot_url ?? payload.screenshotUrl ?? null);
+              setScreenshots(fromManifest?.screenshots ?? payload.screenshots ?? {});
               setIsLoading(false);
               return;
             }
@@ -101,8 +102,9 @@ export function useReportSection(
 
       try {
         let sectionData: SectionPayload;
-        let ssUrl: string | null = manifest.screenshot_urls?.[sectionId] ?? null;
-        let ssDict: Record<string, string> = {};
+        const fromManifest = manifest.section_screenshots?.[sectionId];
+        let ssUrl: string | null = fromManifest?.screenshot_url ?? manifest.screenshot_urls?.[sectionId] ?? null;
+        let ssDict: Record<string, string> = fromManifest?.screenshots ?? {};
 
         const { api } = await import('@/lib/api');
         const { data } = await api.get(`/reports/jobs/${jobId}/sections/${sectionId}`, {
@@ -115,8 +117,10 @@ export function useReportSection(
         } else {
           sectionData = { data: resp.data as Record<string, unknown>, timing: { time_taken: 0, status: 'completed' } };
         }
-        if (resp.screenshot_url) ssUrl = resp.screenshot_url;
-        if (resp.screenshots && Object.keys(resp.screenshots).length > 0) ssDict = resp.screenshots;
+        if (!fromManifest) {
+          if (resp.screenshot_url) ssUrl = resp.screenshot_url;
+          if (resp.screenshots && Object.keys(resp.screenshots).length > 0) ssDict = resp.screenshots;
+        }
 
         if (fetchId !== fetchIdRef.current || controller.signal.aborted) return;
 
@@ -176,8 +180,15 @@ export async function prefetchSection(
       sectionData = { data: resp.data as Record<string, unknown>, timing: { time_taken: 0, status: 'completed' } };
     }
 
-    const ssUrl = resp.screenshot_url ?? manifest.screenshot_urls?.[sectionId] ?? null;
-    await setCachedSection(jobId, sectionId, { section: sectionData, screenshotUrl: ssUrl });
+    const fromManifest = manifest.section_screenshots?.[sectionId];
+    const ssUrl = fromManifest?.screenshot_url ?? resp.screenshot_url ?? manifest.screenshot_urls?.[sectionId] ?? null;
+    const ssDict = fromManifest?.screenshots ?? {};
+    await setCachedSection(jobId, sectionId, {
+      section: sectionData,
+      screenshotUrl: ssUrl,
+      screenshots: ssDict,
+      cachedAt: Date.now(),
+    });
   } catch {
     // Non-critical — prefetch failures are silently ignored
   }

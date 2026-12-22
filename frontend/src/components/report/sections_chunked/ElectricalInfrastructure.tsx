@@ -6,6 +6,7 @@ import { useTabContext } from '../contexts/TabContext';
 import { BessDistributionCategoryPanel } from './BessDistributionCategoryPanel';
 import { BESS_DISTRIBUTION_TAB_ID, type BessDistribution1MiLike } from '../utils/bessDistributionUtils';
 import {
+  distributionTotalCount,
   limitFeaturesForDisplay,
   tableTruncationNote,
 } from '../utils/electricalDistributionDisplayLimit';
@@ -423,8 +424,7 @@ export const ElectricalInfrastructure: React.FC<ElectricalInfrastructureProps> =
           <div className="bg-muted p-4 rounded-lg">
             <p className="text-sm leading-relaxed text-foreground">
               {(() => {
-                const distCount = (data?.distribution_1mi?.features || [])
-                  .filter((f: Feature<DistributionLineProperties>) => f.properties != null).length;
+                const distCount = distributionTotalCount(data?.distribution_1mi);
                 return (
                   <>
                     This section analyzes the medium-voltage distribution network within a 1-mile radius of the project site. It identifies available distribution circuits, their voltage classes, and hosting capacity data to determine interconnection viability for small projects (&lt; 10 MW AC). The analysis highlights the nearest distribution infrastructure and any capacity constraints that may require upgrades.{' '}
@@ -472,7 +472,9 @@ export const ElectricalInfrastructure: React.FC<ElectricalInfrastructureProps> =
                 const allValid = (data?.distribution_1mi?.features || []).filter(
                   (f: Feature<DistributionLineProperties>) => f.properties != null,
                 );
-                const note = tableTruncationNote(allValid.length);
+                const note = tableTruncationNote(
+                  Math.max(distributionTotalCount(data?.distribution_1mi), allValid.length),
+                );
                 return note ? (
                   <p className="text-xs text-muted-foreground">{note}</p>
                 ) : null;

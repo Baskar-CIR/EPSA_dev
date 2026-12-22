@@ -41,6 +41,18 @@ export function limitFeaturesForDisplay<T extends Feature>(
   };
 }
 
+/**
+ * Lines found within 1 mile. Bounded report payloads store only the shown lines and record the
+ * full count as `total_count`; older reports carry every line, so fall back to counting them.
+ */
+export function distributionTotalCount(
+  collection: { features?: unknown[] | null; total_count?: unknown } | null | undefined,
+): number {
+  const stored = collection?.total_count;
+  if (typeof stored === 'number' && Number.isFinite(stored) && stored >= 0) return stored;
+  return collection?.features?.length ?? 0;
+}
+
 export function tableTruncationNote(totalCount: number, limit: number = ELECTRICAL_DISTRIBUTION_DISPLAY_LIMIT): string | null {
   if (totalCount <= limit) return null;
   return `Showing the ${limit} segments nearest to the project site (${totalCount.toLocaleString()} identified within 1 mile).`;

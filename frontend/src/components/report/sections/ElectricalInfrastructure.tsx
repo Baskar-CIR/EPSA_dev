@@ -6,6 +6,7 @@ import { useReportStore } from '../../../stores/reportStore';
 import { useTabContext } from '../contexts/TabContext';
 import { ElectricalInfrastructureApiData } from '../types/reportSectionTypes';
 import { hasProjectType, type ProjectType } from '@/constants/projectTypes';
+import { distributionTotalCount } from '../utils/electricalDistributionDisplayLimit';
 
 
 // Define types for the feature properties
@@ -576,8 +577,7 @@ export const ElectricalInfrastructure: React.FC<ElectricalInfrastructureLegacyPr
             <div className="bg-muted p-4 rounded-lg">
               <p className="text-sm leading-relaxed text-foreground">
                 {(() => {
-                  const distCount = (electricalInfraData.distribution_1mi?.features || [])
-                    .filter((f: Feature<DistributionLineProperties>) => f.properties != null).length;
+                  const distCount = distributionTotalCount(electricalInfraData.distribution_1mi);
                   return (
                     <>
                       This section analyzes the medium-voltage distribution network within a 1-mile radius of the project site. It identifies available distribution circuits, their voltage classes, and hosting capacity data to determine interconnection viability for small projects (&lt; 10 MW AC). The analysis highlights the nearest distribution infrastructure and any capacity constraints that may require upgrades.{' '}

@@ -138,6 +138,23 @@ async def test_hurricane_capture_runs_only_when_selected(rg, selected, expected)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("job_type,components,expected", [
+    ("solar", [], ["solar"]),
+    ("solar", ["bess"], ["solar", "bess"]),
+    ("datacenter", ["solar", "bess"], ["datacenter", "solar", "bess"]),
+])
+async def test_screenshot_capture_gets_project_technologies(rg, job_type, components, expected):
+    job = make_report_job(status="queued", project_type=job_type)
+    with Harness(rg, _events(_ok("executive_summary")), job=job) as h:
+        with patch(f"{rg.__name__}._load_project_context",
+                   AsyncMock(return_value=({}, "TX", "County", job_type, components))), \
+             patch(f"{rg.__name__}.capture_screenshots_streaming_async",
+                   MagicMock(side_effect=_mock_streaming_capture)) as capture:
+            await rg._run_job(str(h.job.id), {"attempts": 1})
+    assert capture.call_args.kwargs["project_types"] == expected
+
+
+@pytest.mark.asyncio
 async def test_failed_section_gives_warnings_but_optional_extras_do_not(rg):
     events = _events(
         _ok("executive_summary"),

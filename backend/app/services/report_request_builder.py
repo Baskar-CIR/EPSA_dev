@@ -16,6 +16,7 @@ from app.api.v1.endpoints.pdf.pdf_models import (
 )
 from app.services.archaeological_site_analysis import display_source_name
 from app.services.environmental_report_data import build_env_subsection_environmental_data
+from app.services.electrical_distribution_payload import bess_bucket_totals, collection_total
 from app.services.project_types import has_project_type, project_types
 
 logger = logging.getLogger(__name__)
@@ -391,9 +392,33 @@ def _normalize_permitting_payload(data: Any) -> Optional[Dict[str, Any]]:
 
 def _geojson_feature_count(src: dict, key: str) -> int:
     val = src.get(key) if isinstance(src, dict) else None
+    # Bounded collections store how many lines were found; len(features) is only the shown subset.
+    stored_total = collection_total(val)
+    if stored_total is not None:
+        return stored_total
     if isinstance(val, dict) and isinstance(val.get("features"), list):
         return len(val["features"])
     return 0
+
+
+def _bess_report_totals(src: dict) -> Dict[str, Any]:
+    """Full-set BESS totals for the PDF summary and category headings; empty for older reports."""
+    collection = src.get("bess_distribution_1mi") if isinstance(src, dict) else None
+    buckets = bess_bucket_totals(collection)
+    if buckets is None:
+        return {}
+    segments, lines = buckets
+    out: Dict[str, Any] = {
+        "bess_distribution_joined": bool(collection.get("joined")),
+        "bess_distribution_segment_count": collection.get("segment_count"),
+        "bess_distribution_line_count": collection.get("line_count"),
+        "bess_distribution_table_line_count": collection.get("table_line_count"),
+    }
+    for bucket in ("charging", "discharging", "other"):
+        out[f"bess_distribution_{bucket}_segments"] = segments[bucket]
+        out[f"bess_distribution_{bucket}_lines"] = lines[bucket]
+        out[f"bess_distribution_{bucket}_table_lines"] = collection.get(f"{bucket}_table_lines")
+    return out
 
 
 def _normalize_electrical_payload(
@@ -486,6 +511,7 @@ def _normalize_electrical_payload(
         ),
         "total_transmission_lines": len(transmission_lines),
         "total_substations": len(substations),
+        **(_bess_report_totals(src) if (not types or has_project_type(types, "bess")) else {}),
     }
 
 

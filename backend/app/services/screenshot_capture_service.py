@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.config import settings
 from app.services.dataset_coverage_resolver import COVERED
+from app.services.project_types import has_project_type
 
 from app.services.screenshot_capture_shell import (
     MAP_CAPTURE_SHELL,
@@ -106,6 +107,8 @@ TABBED_SCREENSHOT_KEYS: List[Tuple[str, str, str]] = [
 ]
 
 ARCHAEOLOGICAL_TAB_IDS = ("archaeological", "archaeological-state")
+SOLAR_DISTRIBUTION_TAB_ID = "distribution"
+BESS_DISTRIBUTION_TAB_ID = "distribution-bess"
 
 # Match old browser-based capture: 1280x720 (16:9), JPEG for smaller file size
 SCREENSHOT_WIDTH = 1280
@@ -683,8 +686,61 @@ def _capture_wind_zone_tab(
     return tab_id != "wind-zone-alt" or wind_zone_tab_category({"windZone": wind_zone}, tab_id) is not None
 
 
+def _bess_feature_count(
+    results: Dict[str, Any],
+    section_data: Optional[Dict[str, Any]] = None,
+) -> int:
+    """Number of BESS distribution features within a mile of the site (what the BESS map draws)."""
+    payload = section_data if isinstance(section_data, dict) else results.get("electrical")
+    if isinstance(payload, dict) and isinstance(payload.get("data"), dict):
+        payload = payload["data"]
+    collection = payload.get("bess_distribution_1mi") if isinstance(payload, dict) else None
+    features = collection.get("features") if isinstance(collection, dict) else None
+    return len(features) if isinstance(features, list) else 0
+
+
+def _capture_bess_distribution_tab(
+    results: Dict[str, Any],
+    section_data: Optional[Dict[str, Any]] = None,
+    project_types: Optional[List[str]] = None,
+) -> bool:
+    """Only for projects that include BESS and have BESS lines within a mile to draw.
+
+    BESS lines are queried for every project, so having features does not mean the project
+    includes BESS. Without project types (single-section captures) only the features are checked.
+    """
+    if project_types is not None and not has_project_type(project_types, "bess"):
+        return False
+    return _bess_feature_count(results, section_data) > 0
+
+
+def _should_capture_tab(
+    section_id: str,
+    tab_id: str,
+    results: Dict[str, Any],
+    section_data: Optional[Dict[str, Any]] = None,
+    project_types: Optional[List[str]] = None,
+) -> bool:
+    """Whether a tabbed map is captured. Every capture path must go through this one check."""
+    if tab_id in ARCHAEOLOGICAL_TAB_IDS:
+        return _capture_archaeological_tab(tab_id, results, section_data)
+    if tab_id in WIND_ZONE_TABS:
+        return _capture_wind_zone_tab(results, section_data, tab_id)
+    if tab_id == "faa-notice-criteria":
+        return _capture_notice_criteria_tab(results, section_data)
+    if tab_id in ENV_DATASET_TABS:
+        return _capture_env_dataset_tab(tab_id, results, section_data, section_id)
+    if section_id == "electrical" and tab_id == BESS_DISTRIBUTION_TAB_ID:
+        return _capture_bess_distribution_tab(results, section_data, project_types)
+    if section_id == "electrical" and tab_id == SOLAR_DISTRIBUTION_TAB_ID:
+        return project_types is None or has_project_type(project_types, "solar")
+    return True
+
+
 def _targets_for_section(
-    results: Dict[str, Any], section_id: str
+    results: Dict[str, Any],
+    section_id: str,
+    project_types: Optional[List[str]] = None,
 ) -> List[Tuple[str, Optional[str], Optional[int]]]:
     if section_id in EXCLUDED_SECTIONS:
         return []
@@ -694,13 +750,7 @@ def _targets_for_section(
         for sec_id, tab_id, _ in TABBED_SCREENSHOT_KEYS:
             if sec_id != section_id:
                 continue
-            if tab_id in ARCHAEOLOGICAL_TAB_IDS and not _capture_archaeological_tab(tab_id, results):
-                continue
-            if tab_id in WIND_ZONE_TABS and not _capture_wind_zone_tab(results, tab_id=tab_id):
-                continue
-            if tab_id == "faa-notice-criteria" and not _capture_notice_criteria_tab(results):
-                continue
-            if tab_id in ENV_DATASET_TABS and not _capture_env_dataset_tab(tab_id, results, section_id=sec_id):
+            if not _should_capture_tab(sec_id, tab_id, results, project_types=project_types):
                 continue
             targets.append((section_id, tab_id, None))
         return targets
@@ -770,7 +820,12 @@ async def _capture_target_with_page(
                 token=token,
                 style_url=style_url,
             )
-            img = await _capture_one_with_page(page, config, f"[{screenshot_key}]")
+            img = await _capture_one_with_page(
+                page,
+                config,
+                f"[{screenshot_key}]",
+                expect_bess_overlay=_expects_bess_overlay(section_id, tab_id, results, section_data),
+            )
             if img:
                 await _upload_screenshot_bytes(
                     screenshot_key, img, project_id, job_id, screenshots, stats
@@ -955,10 +1010,26 @@ def _attach_console_listener(page, section_label: str):
     page.on("console", on_console)
 
 
+def _expects_bess_overlay(
+    section_id: str,
+    tab_id: Optional[str],
+    results: Dict[str, Any],
+    section_data: Optional[Dict[str, Any]] = None,
+) -> bool:
+    """True only for the BESS map when it has lines to draw; otherwise the paint wait cannot succeed."""
+    return (
+        section_id == "electrical"
+        and tab_id == BESS_DISTRIBUTION_TAB_ID
+        and _bess_feature_count(results, section_data) > 0
+    )
+
+
 async def _capture_one_with_page(
     page,
     config: Dict[str, Any],
     section_label: str,
+    *,
+    expect_bess_overlay: bool = False,
 ) -> Optional[bytes]:
     """
     Capture one screenshot using an existing page.
@@ -967,15 +1038,13 @@ async def _capture_one_with_page(
     if config.get("sectionId") == "hurricanes":
         return await _capture_hurricane_with_page(page, config, section_label)
     await _apply_config_on_page(page, config, section_label)
-    if "distribution-bess" in section_label:
-        rendered = await _wait_for_bess_overlay(page, section_label)
-        if not rendered:
-            logger.warning(
-                "[SS capture] BESS overlay was not painted for %s; recapturing once",
-                section_label,
-            )
-            await _apply_config_on_page(page, config, section_label)
-            await _wait_for_bess_overlay(page, section_label)
+    if expect_bess_overlay and not await _wait_for_bess_overlay(page, section_label):
+        logger.warning(
+            "[SS capture] BESS overlay was not painted for %s; recapturing once",
+            section_label,
+        )
+        await _apply_config_on_page(page, config, section_label)
+        await _wait_for_bess_overlay(page, section_label)
     return await _screenshot_page(page, section_label)
 
 
@@ -1152,7 +1221,12 @@ async def _capture_section_screenshot_async(
                 section_label = f"{section_id}:{tab_id}" if tab_id else section_id
                 _attach_console_listener(page, f"[{section_label}]")
                 try:
-                    return await _capture_one_with_page(page, config, section_label)
+                    return await _capture_one_with_page(
+                        page,
+                        config,
+                        section_label,
+                        expect_bess_overlay=_expects_bess_overlay(section_id, tab_id, {}, section_data),
+                    )
                 finally:
                     await page.close()
             finally:
@@ -1189,19 +1263,12 @@ async def _capture_tabbed_section_with_page(
     stats: Dict[str, int],
     in_flight: set,
     key_lock: asyncio.Lock,
+    project_types: Optional[List[str]] = None,
 ) -> None:
     for sec_id, tab_id, screenshot_key in TABBED_SCREENSHOT_KEYS:
         if sec_id != section_id:
             continue
-        if tab_id in ARCHAEOLOGICAL_TAB_IDS and not _capture_archaeological_tab(
-            tab_id, results, section_data
-        ):
-            continue
-        if tab_id in WIND_ZONE_TABS and not _capture_wind_zone_tab(results, section_data, tab_id):
-            continue
-        if tab_id == "faa-notice-criteria" and not _capture_notice_criteria_tab(results, section_data):
-            continue
-        if tab_id in ENV_DATASET_TABS and not _capture_env_dataset_tab(tab_id, results, section_data, sec_id):
+        if not _should_capture_tab(sec_id, tab_id, results, section_data, project_types):
             continue
         claimed = await _claim_screenshot_key(screenshot_key, screenshots, in_flight, key_lock)
         if not claimed:
@@ -1218,7 +1285,12 @@ async def _capture_tabbed_section_with_page(
                 token=token,
                 style_url=style_url,
             )
-            img = await _capture_one_with_page(page, config, f"[{screenshot_key}]")
+            img = await _capture_one_with_page(
+                page,
+                config,
+                f"[{screenshot_key}]",
+                expect_bess_overlay=_expects_bess_overlay(sec_id, tab_id, results, tab_section_data),
+            )
             if img:
                 await _upload_screenshot_bytes(
                     screenshot_key, img, project_id, job_id, screenshots, stats
@@ -1310,6 +1382,7 @@ async def _capture_section_with_page(
     tabbed_section_ids: set,
     in_flight: set,
     key_lock: asyncio.Lock,
+    project_types: Optional[List[str]] = None,
 ) -> None:
     if section_id in EXCLUDED_SECTIONS:
         return
@@ -1332,6 +1405,7 @@ async def _capture_section_with_page(
             stats,
             in_flight,
             key_lock,
+            project_types,
         )
     else:
         await _capture_simple_section_with_page(
@@ -1371,6 +1445,7 @@ async def _capture_section_with_page(
                 stats,
                 in_flight,
                 key_lock,
+                project_types,
             )
 
 
@@ -1379,9 +1454,11 @@ async def capture_screenshots_for_report_async(
     results: Dict[str, Any],
     project_id: str,
     job_id: str,
+    project_types: Optional[List[str]] = None,
 ) -> Dict[str, str]:
     """
     Capture screenshots for all sections in one browser session.
+    project_types (primary type + hybrid components) skips technology-specific maps the report does not show.
     """
     token = getattr(settings, "MAPBOX_ACCESS_TOKEN", "") or os.getenv("MAPBOX_ACCESS_TOKEN", "")
     if not token:
@@ -1443,7 +1520,7 @@ async def capture_screenshots_for_report_async(
                     for i in range(len(pages))
                 ]
                 for section_id in list(results.keys()):
-                    for target in _targets_for_section(results, section_id):
+                    for target in _targets_for_section(results, section_id, project_types):
                         await queue.put(target)
                 await queue.join()
                 for _ in workers:
@@ -1469,11 +1546,13 @@ async def capture_screenshots_streaming_async(
     project_id: str,
     job_id: str,
     with_hurricanes: bool = True,
+    project_types: Optional[List[str]] = None,
 ) -> Dict[str, str]:
     """
     Start screenshot capture while sections are still generating.
     Reuses one browser/page and consumes ready section IDs from ready_queue.
     with_hurricanes=False (hurricanes not selected) skips the hurricane tab and its NOAA tile prefetch.
+    project_types (primary type + hybrid components) skips technology-specific maps the report does not show.
     """
     token = getattr(settings, "MAPBOX_ACCESS_TOKEN", "") or os.getenv("MAPBOX_ACCESS_TOKEN", "")
     if not token:
@@ -1563,7 +1642,7 @@ async def capture_screenshots_streaming_async(
                     except asyncio.TimeoutError:
                         continue
                     try:
-                        for target in _targets_for_section(results, section_id):
+                        for target in _targets_for_section(results, section_id, project_types):
                             if target[0] != "hurricanes":
                                 await queue.put(target)
                     except Exception as e:
@@ -1576,7 +1655,7 @@ async def capture_screenshots_streaming_async(
                         ready_queue.task_done()
 
                 for section_id in list(results.keys()):
-                    for target in _targets_for_section(results, section_id):
+                    for target in _targets_for_section(results, section_id, project_types):
                         if target[0] != "hurricanes":
                             await queue.put(target)
 
@@ -1607,7 +1686,10 @@ def capture_screenshots_for_report(
     results: Dict[str, Any],
     project_id: str,
     job_id: str,
+    project_types: Optional[List[str]] = None,
 ) -> Dict[str, str]:
     """Sync wrapper for use outside asyncio."""
     import asyncio
-    return asyncio.run(capture_screenshots_for_report_async(geojson, results, project_id, job_id))
+    return asyncio.run(
+        capture_screenshots_for_report_async(geojson, results, project_id, job_id, project_types)
+    )

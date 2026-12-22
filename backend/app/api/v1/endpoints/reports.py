@@ -1469,22 +1469,14 @@ def get_job_section(
             from app.services.datacenter_map_images import enrich_existing_datacenters_section
 
             section_data = enrich_existing_datacenters_section(section_data)
-        screenshot_url = None
-        screenshots_dict: dict = {}
-        manifest_path = f"projects/{project_id}/reports/{job_id}/manifest.json"
-        try:
-            manifest_bytes = storage_service.get_file_by_path(manifest_path)
-            manifest = json.loads(manifest_bytes.decode("utf-8"))
-            ss_paths = manifest.get("screenshots") or {}
-            screenshot_url, screenshots_dict = _resolve_section_screenshots_from_paths(
-                ss_paths, section_id
-            )
-        except Exception:
-            pass
+        # Signed screenshot URLs are already in GET /manifest (section_screenshots).
+        # Reading and re-signing the manifest here repeated that work on every
+        # section load. The legacy report.json fallback below still resolves
+        # screenshots, because those reports have no manifest for the client.
         return {
             "data": section_data,
-            "screenshot_url": screenshot_url,
-            "screenshots": screenshots_dict,
+            "screenshot_url": None,
+            "screenshots": {},
         }
     except Exception:
         pass  # Chunk not found — fall through to full JSON extraction

@@ -15,7 +15,10 @@ import {
   ZoningApiData,
   ZoningFeature,
 } from "../types/reportSectionTypes";
-import { ELECTRICAL_DISTRIBUTION_DISPLAY_LIMIT } from "./electricalDistributionDisplayLimit";
+import {
+  ELECTRICAL_DISTRIBUTION_DISPLAY_LIMIT,
+  distributionTotalCount,
+} from "./electricalDistributionDisplayLimit";
 import { filterBessPropertiesForPdfExport } from "./bessPdfBlueColumns";
 
 export interface ReportGenerationRequest {
@@ -786,10 +789,10 @@ export async function generateReport(
           total_service_territories:
             electricalInfraData.service_territories?.features?.length || 0,
           total_distribution_lines: hasProjectType(request, "solar")
-            ? electricalInfraData.distribution_1mi?.features?.length || 0
+            ? distributionTotalCount(electricalInfraData.distribution_1mi)
             : 0,
           total_bess_distribution_lines: hasProjectType(request, "bess")
-            ? electricalInfraData.bess_distribution_1mi?.features?.length || 0
+            ? distributionTotalCount(electricalInfraData.bess_distribution_1mi)
             : 0,
           total_transmission_lines:
             electricalInfraData.transmission_5mi?.features?.length || 0,

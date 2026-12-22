@@ -5,9 +5,11 @@ import {
   BESS_DISTRIBUTION_LEGEND_ID,
   BESS_TABLE_LINE_LIMIT,
   allBessDistributionFeatures,
+  bessCategoryLineTotal,
   bessFeatureCategory,
-  bessLineTotals,
+  bessLineTotalsForCollection,
   bessScreenshotForUnifiedTab,
+  bessTableLineCount,
   type BessDistribution1MiLike,
   type BessLineTotals,
 } from '../utils/bessDistributionUtils';
@@ -276,7 +278,7 @@ export const BessDistributionCategoryPanel: React.FC<Props> = ({
   const allForTotals = allBessDistributionFeatures(bessDistribution1mi).filter(
     (f) => f.properties != null,
   );
-  const totals = bessLineTotals(allForTotals);
+  const totals = bessLineTotalsForCollection(bessDistribution1mi, allForTotals);
   const tableLines = totals.joined ? allForTotals.filter(joinedLineForTable) : null;
   const screenshotUrl = bessScreenshotForUnifiedTab(screenshots);
   const hasScreenshot = !!screenshotUrl;
@@ -284,7 +286,7 @@ export const BessDistributionCategoryPanel: React.FC<Props> = ({
 
   const summaryParagraph = buildBessDistributionSummaryParagraph(
     totals,
-    tableLines ? tableLines.length : undefined,
+    tableLines ? bessTableLineCount(bessDistribution1mi, tableLines.length) : undefined,
   );
 
   if (!hasScreenshot && !hasRows) {
@@ -301,12 +303,13 @@ export const BessDistributionCategoryPanel: React.FC<Props> = ({
   const nearestLines = tableLines ? tableLines.slice(0, BESS_TABLE_LINE_LIMIT) : null;
   const lineTotalFor = (bucket: BessCategoryBucket) => {
     const pool = tableLines ?? [];
-    return pool.filter((feature) => {
+    const shown = pool.filter((feature) => {
       const category = bessFeatureCategory(feature.properties as Record<string, unknown>);
       const rowBucket: BessCategoryBucket =
         category === 'charging' || category === 'discharging' ? category : 'other';
       return rowBucket === bucket;
     }).length;
+    return bessCategoryLineTotal(bessDistribution1mi, bucket, true, shown);
   };
   const limited = nearestLines
     ? {
@@ -327,7 +330,22 @@ export const BessDistributionCategoryPanel: React.FC<Props> = ({
           }))
           .filter((group) => group.displayFeatures.length > 0),
       }
-    : limitBessFeaturesByCategoryForDisplay(allFeatures);
+    : (() => {
+        // Unjoined: category headings count every line found, not just the stored subset.
+        const byCategory = limitBessFeaturesByCategoryForDisplay(allFeatures);
+        return {
+          ...byCategory,
+          groups: byCategory.groups.map((group) => ({
+            ...group,
+            totalInBuffer: bessCategoryLineTotal(
+              bessDistribution1mi,
+              group.bucket,
+              false,
+              group.totalInBuffer,
+            ),
+          })),
+        };
+      })();
   const allDisplayRows = rowsFromFeatures(limited.displayFeatures);
   const availableKeys = new Set<string>();
   allDisplayRows.forEach((props) => {

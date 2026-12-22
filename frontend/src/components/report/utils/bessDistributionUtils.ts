@@ -150,6 +150,57 @@ export type BessLineTotals = {
   otherLines: number;
 };
 
+const storedCount = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+
+/**
+ * Totals for the summary sentence and category headings. Bounded report payloads store only the
+ * shown lines and record full-set totals on the collection; older reports carry every line, so
+ * fall back to counting the features.
+ */
+export function bessLineTotalsForCollection(
+  fc: BessDistribution1MiLike | undefined,
+  features: readonly Feature[],
+): BessLineTotals {
+  const computed = bessLineTotals(features);
+  const stored = (fc ?? {}) as Record<string, unknown>;
+  const segmentCount = storedCount(stored.segment_count);
+  const lineCount = storedCount(stored.line_count);
+  if (segmentCount === null || lineCount === null) return computed;
+  const pick = (key: string, fallback: number) => storedCount(stored[key]) ?? fallback;
+  return {
+    joined: typeof stored.joined === 'boolean' ? stored.joined : computed.joined,
+    segmentCount,
+    lineCount,
+    chargingSegments: pick('charging_segments', computed.chargingSegments),
+    dischargingSegments: pick('discharging_segments', computed.dischargingSegments),
+    otherSegments: pick('other_segments', computed.otherSegments),
+    chargingLines: pick('charging_lines', computed.chargingLines),
+    dischargingLines: pick('discharging_lines', computed.dischargingLines),
+    otherLines: pick('other_lines', computed.otherLines),
+  };
+}
+
+/** Joined lines that qualify for the table, across the full set when the payload is bounded. */
+export function bessTableLineCount(
+  fc: BessDistribution1MiLike | undefined,
+  fallback: number,
+): number {
+  return storedCount(((fc ?? {}) as Record<string, unknown>).table_line_count) ?? fallback;
+}
+
+/** Per-category line counts for table headings ("shown of N"), from stored totals when present. */
+export function bessCategoryLineTotal(
+  fc: BessDistribution1MiLike | undefined,
+  bucket: 'charging' | 'discharging' | 'other',
+  joined: boolean,
+  fallback: number,
+): number {
+  const stored = (fc ?? {}) as Record<string, unknown>;
+  const key = joined ? `${bucket}_table_lines` : `${bucket}_lines`;
+  return storedCount(stored[key]) ?? fallback;
+}
+
 /** Segment totals for the sentence, and line totals for the map and table. */
 export function bessLineTotals(features: readonly Feature[]): BessLineTotals {
   const joined = isJoinedBessLineSet(features);

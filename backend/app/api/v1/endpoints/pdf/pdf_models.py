@@ -512,6 +512,20 @@ class ElectricalInfrastructureData(BaseModel):
     total_service_territories: Optional[int] = 0
     total_distribution_lines: Optional[int] = 0
     total_bess_distribution_lines: Optional[int] = 0
+    # Full-set BESS totals from a bounded report payload; None on older reports (count the rows instead).
+    bess_distribution_joined: Optional[bool] = None
+    bess_distribution_segment_count: Optional[int] = None
+    bess_distribution_line_count: Optional[int] = None
+    bess_distribution_table_line_count: Optional[int] = None
+    bess_distribution_charging_segments: Optional[int] = None
+    bess_distribution_discharging_segments: Optional[int] = None
+    bess_distribution_other_segments: Optional[int] = None
+    bess_distribution_charging_lines: Optional[int] = None
+    bess_distribution_discharging_lines: Optional[int] = None
+    bess_distribution_other_lines: Optional[int] = None
+    bess_distribution_charging_table_lines: Optional[int] = None
+    bess_distribution_discharging_table_lines: Optional[int] = None
+    bess_distribution_other_table_lines: Optional[int] = None
     total_transmission_lines: Optional[int] = 0
     total_substations: Optional[int] = 0
 

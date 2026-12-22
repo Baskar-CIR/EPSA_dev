@@ -1404,9 +1404,11 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
         else:
             voltage_range = ""
         if dist_lines:
+            # Bounded payloads store fewer lines than were found; the stored total is the full count.
+            found = max(int(getattr(electrical_data, "total_distribution_lines", 0) or 0), len(dist_lines))
             identified = (
-                f"Analysis identified <b>{len(dist_lines)}</b> distribution "
-                f"line{'s' if len(dist_lines) != 1 else ''} {voltage_range}.".strip()
+                f"Analysis identified <b>{found}</b> distribution "
+                f"line{'s' if found != 1 else ''} {voltage_range}.".strip()
             )
         else:
             identified = "Analysis identified <b>no</b> distribution lines within 1 mile of the project site."
@@ -1456,6 +1458,7 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
         sorted_field_names = sorted(all_field_names)
         
         lines_to_display, total_in_buffer = self._table_display_lines(dist_lines, line_to_dict)
+        total_in_buffer = max(int(getattr(electrical_data, "total_distribution_lines", 0) or 0), total_in_buffer)
         note = self._truncation_note_paragraph(total_in_buffer)
         if note:
             dist_content.append(note)
@@ -1475,12 +1478,19 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
     def _process_bess_distribution_lines(self, section: Section, electrical_data) -> List[Flowable]:
         """BESS distribution: one subsection for all segments within 1 mile (Option B)."""
         all_lines = getattr(electrical_data, "bess_distribution_lines", None) or []
-        return self._process_bess_distribution_lines_unified(section, all_lines)
+        return self._process_bess_distribution_lines_unified(section, all_lines, electrical_data)
+
+    @staticmethod
+    def _stored_bess_total(electrical_data: Any, name: str) -> Optional[int]:
+        """Full-set count stored with a bounded payload; None for older reports."""
+        value = getattr(electrical_data, name, None) if electrical_data is not None else None
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
 
     def _process_bess_distribution_lines_unified(
         self,
         section: Section,
         all_lines: List[Any],
+        electrical_data: Any = None,
     ) -> List[Flowable]:
         """Single BESS distribution subsection — all categories / uncategorized."""
         dist_content: List[Flowable] = []
@@ -1552,18 +1562,31 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
             if isinstance(line_to_dict(line), dict)
             and self._joined_row_for_table(line_to_dict(line))
         ] if joined else []
+        # Bounded payloads keep only the shown lines; the stored totals describe everything found.
+        stored = lambda name: self._stored_bess_total(electrical_data, f"bess_distribution_{name}")
+        stored_segments = {b: stored(f"{b}_segments") for b in ("charging", "discharging", "other")}
+        stored_lines = {b: stored(f"{b}_lines") for b in ("charging", "discharging", "other")}
+        has_stored = all(v is not None for v in (*stored_segments.values(), *stored_lines.values()))
+        if has_stored:
+            segment_counts = stored_segments
+            line_counts = stored_lines
+        total_segments = sum(segment_counts.values())
+        total_lines = sum(line_counts.values()) if has_stored else len(dist_lines)
+        table_line_count = stored("table_line_count") if joined else None
+        if table_line_count is None:
+            table_line_count = len(worthy_lines)
         if joined:
             summary_text = self._bess_distribution_summary_paragraph(
-                sum(segment_counts.values()),
+                total_segments,
                 segment_counts["charging"],
                 segment_counts["discharging"],
                 segment_counts["other"],
-                line_count=len(dist_lines),
-                table_line_count=len(worthy_lines),
+                line_count=total_lines,
+                table_line_count=table_line_count,
             )
         else:
             summary_text = self._bess_distribution_summary_paragraph(
-                len(dist_lines),
+                total_lines,
                 line_counts["charging"],
                 line_counts["discharging"],
                 line_counts["other"],
@@ -1627,11 +1650,13 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
                 intro=None,
             )
 
-        buffer_counts = (
-            self._bess_category_buffer_counts(worthy_lines, line_to_dict)
-            if joined
-            else line_counts
-        )
+        if joined:
+            buffer_counts = self._bess_category_buffer_counts(worthy_lines, line_to_dict)
+            stored_table = {b: stored(f"{b}_table_lines") for b in ("charging", "discharging", "other")}
+            if all(v is not None for v in stored_table.values()):
+                buffer_counts = stored_table
+        else:
+            buffer_counts = line_counts
         category_specs = (
             ("charging", "Charging"),
             ("discharging", "Discharging"),

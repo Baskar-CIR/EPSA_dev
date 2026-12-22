@@ -1,5 +1,5 @@
 import { GroupedProperties } from '../BasePopup';
-import { removeEmptyGroups } from '../popupUtils';
+import { escapeHtml, removeEmptyGroups, safeHttpUrl } from '../popupUtils';
 
 const toTitle = (k: string) =>
   k
@@ -112,14 +112,27 @@ export const parseMdYToMs = (s: string): number | null => {
 const hasText = (v: unknown): v is string | number =>
   v !== null && v !== undefined && typeof v !== 'object' && String(v).trim() !== '';
 
+/** Returns popup-ready HTML: every branch escapes feature data before it is inserted. */
 const formatScalar = (label: string, value: unknown): string => {
   if (label.toLowerCase().includes('date')) {
-    return String(fmtDate(value));
+    return escapeHtml(fmtDate(value));
   }
-  if (typeof value === 'string' && /^https?:\/\//i.test(value)) {
-    return `<a href="${value}" target="_blank" rel="noopener">${value}</a>`;
+  if (typeof value === 'string') {
+    const href = safeHttpUrl(value);
+    if (href) {
+      return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(value)}</a>`;
+    }
   }
-  return String(val(value));
+  return escapeHtml(val(value));
+};
+
+/** Escape labels for display; run after rename/hide overrides, which match on raw label text. */
+const escapeLabels = (fields: Record<string, string>): Record<string, string> => {
+  const out: Record<string, string> = {};
+  Object.entries(fields).forEach(([label, value]) => {
+    out[escapeHtml(label)] = value;
+  });
+  return out;
 };
 
 const parseRawFields = (properties: Record<string, unknown>): Record<string, unknown> => {
@@ -513,7 +526,7 @@ export const processBessDistributionLineFeatureGroups = (
 
     const siteInfo: Record<string, string> = {
       'Owner Name': acc.owners.size
-        ? Array.from(acc.owners).map((o) => toTitle(o)).join(' · ')
+        ? Array.from(acc.owners).map((o) => escapeHtml(toTitle(o))).join(' · ')
         : '-',
       Category: BUCKET_CATEGORY_LABEL[bucket],
     };
@@ -557,16 +570,18 @@ export const processBessDistributionLineFeatureGroups = (
       } else if (applyComedOverrides) {
         fields = applyComedLabelOverrides(fields);
       }
+      // subKey stays raw for the override lookups above; only the displayed copy is escaped.
+      const safeSubKey = escapeHtml(subKey);
       if (Object.keys(fields).length === 0) {
         if (subKey) {
-          grouped[`Other Details — ${subKey}`] = { 'Sub-category': subKey };
+          grouped[`Other Details — ${safeSubKey}`] = { 'Sub-category': safeSubKey };
         }
         return;
       }
       const sectionName = subKey
-        ? `Other Details — ${subKey}`
+        ? `Other Details — ${safeSubKey}`
         : 'Other Details';
-      grouped[sectionName] = fields;
+      grouped[sectionName] = escapeLabels(fields);
     });
 
     const cleaned = removeEmptyGroups(grouped);
