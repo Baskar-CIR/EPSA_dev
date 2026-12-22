@@ -1,8 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ScrollableTabs } from './ScrollableTabs';
 import { Legend } from '../components/Legend';
 import { ElectricalInfrastructureApiData } from '../types/reportSectionTypes';
 import { useTabContext } from '../contexts/TabContext';
+import { BessDistributionCategoryPanel } from './BessDistributionCategoryPanel';
+import { BESS_DISTRIBUTION_TAB_ID, type BessDistribution1MiLike } from '../utils/bessDistributionUtils';
+import {
+  distributionTotalCount,
+  limitFeaturesForDisplay,
+  tableTruncationNote,
+} from '../utils/electricalDistributionDisplayLimit';
+import { hasProjectType, type ProjectType } from '@/constants/projectTypes';
 
 interface ServiceTerritoryProperties {
   service_territory_name: string;
@@ -58,28 +66,63 @@ interface Feature<T> {
 interface ElectricalInfrastructureProps {
   data: ElectricalInfrastructureApiData;
   screenshots?: Record<string, string>;
+  projectType?: string;
+  projectComponents?: string[];
 }
 
 export const ElectricalInfrastructure: React.FC<ElectricalInfrastructureProps> = ({
   data,
   screenshots = {},
+  projectType,
+  projectComponents,
 }) => {
   const { setCurrentTab } = useTabContext();
   const [activeTab, setActiveTab] = useState<string>('service-territory');
+
+  const typeFields = useMemo(
+    () => ({
+      projectType: projectType as ProjectType | undefined,
+      projectComponents: projectComponents as ProjectType[] | undefined,
+    }),
+    [projectType, projectComponents],
+  );
+  const includesSolar = hasProjectType(typeFields, 'solar');
+  const includesBess = hasProjectType(typeFields, 'bess');
 
   const handleTabChange = (tab: string) => {
     setActiveTab(tab);
     setCurrentTab(tab);
   };
 
-  const tabs = [
-    { id: 'service-territory', label: 'Service Territory' },
-    { id: 'electricity-price', label: 'Average Electricity Price' },
-    { id: 'interconnection', label: 'Interconnection Queue' },
-    { id: 'distribution', label: 'Distribution Lines' },
-    { id: 'transmission', label: 'Transmission Lines' },
-    { id: 'substations', label: 'Substations' },
-  ];
+  const tabs = useMemo(() => {
+    const list: Array<{ id: string; label: string }> = [
+      { id: 'service-territory', label: 'Service Territory' },
+      { id: 'electricity-price', label: 'Average Electricity Price' },
+      { id: 'interconnection', label: 'Interconnection Queue' },
+    ];
+    // Solar hosting-capacity distribution only when project includes solar
+    if (includesSolar) {
+      list.push({ id: 'distribution', label: 'Distribution Lines — Solar' });
+    }
+    // BESS hosting-capacity distribution only when project includes BESS
+    if (includesBess) {
+      list.push({ id: BESS_DISTRIBUTION_TAB_ID, label: 'BESS Distribution Lines' });
+    }
+    list.push(
+      { id: 'transmission', label: 'Transmission Lines' },
+      { id: 'substations', label: 'Substations' },
+    );
+    return list;
+  }, [includesSolar, includesBess]);
+
+  // If project type hides the active tab, fall back to the first visible tab
+  useEffect(() => {
+    if (!tabs.some((t) => t.id === activeTab)) {
+      const fallback = tabs[0]?.id || 'service-territory';
+      setActiveTab(fallback);
+      setCurrentTab(fallback);
+    }
+  }, [tabs, activeTab, setCurrentTab]);
 
   return (
     <>
@@ -356,7 +399,7 @@ export const ElectricalInfrastructure: React.FC<ElectricalInfrastructureProps> =
         </div>
       )}
 
-      {activeTab === 'distribution' && (
+      {activeTab === 'distribution' && includesSolar && (
         <div className="space-y-4">
           {data?.capacity_mw_ac != null && typeof data.capacity_mw_ac === 'number' && data.capacity_mw_ac >= 10 && (
             <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 p-4 rounded-lg">
@@ -381,8 +424,7 @@ export const ElectricalInfrastructure: React.FC<ElectricalInfrastructureProps> =
           <div className="bg-muted p-4 rounded-lg">
             <p className="text-sm leading-relaxed text-foreground">
               {(() => {
-                const distCount = (data?.distribution_1mi?.features || [])
-                  .filter((f: Feature<DistributionLineProperties>) => f.properties != null).length;
+                const distCount = distributionTotalCount(data?.distribution_1mi);
                 return (
                   <>
                     This section analyzes the medium-voltage distribution network within a 1-mile radius of the project site. It identifies available distribution circuits, their voltage classes, and hosting capacity data to determine interconnection viability for small projects (&lt; 10 MW AC). The analysis highlights the nearest distribution infrastructure and any capacity constraints that may require upgrades.{' '}
@@ -426,6 +468,17 @@ export const ElectricalInfrastructure: React.FC<ElectricalInfrastructureProps> =
             {hasDistributionRows && (
             <div className="space-y-4">
               <h5 className="font-semibold text-lg">Distribution Lines within 1 Mile</h5>
+              {(() => {
+                const allValid = (data?.distribution_1mi?.features || []).filter(
+                  (f: Feature<DistributionLineProperties>) => f.properties != null,
+                );
+                const note = tableTruncationNote(
+                  Math.max(distributionTotalCount(data?.distribution_1mi), allValid.length),
+                );
+                return note ? (
+                  <p className="text-xs text-muted-foreground">{note}</p>
+                ) : null;
+              })()}
               <div className="overflow-x-auto">
                 {(() => {
                   const hasValue = (value: any): boolean => {
@@ -449,34 +502,13 @@ export const ElectricalInfrastructure: React.FC<ElectricalInfrastructureProps> =
                       .split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join(' ');
                   };
 
-                  const processedFeatures = (data?.distribution_1mi?.features || [])
-                    .filter((f: Feature<DistributionLineProperties>) => f.properties != null)
-                    .reduce((unique: Feature<DistributionLineProperties>[], current: Feature<DistributionLineProperties>) => {
-                      const p = current.properties as DistributionLineProperties | null;
-                      if (!p) return unique;
-                      const feederKey = p.feeder_id ?? p.id;
-                      const distance = typeof p.distance_from_edge === 'number' ? p.distance_from_edge : Number.POSITIVE_INFINITY;
-                      if (feederKey == null) { unique.push(current); return unique; }
-
-                      const existingIndex = unique.findIndex(f => {
-                        const fp = f.properties as DistributionLineProperties | null;
-                        if (!fp) return false;
-                        return (fp.feeder_id ?? fp.id) === feederKey;
-                      });
-                      if (existingIndex === -1) {
-                        unique.push(current);
-                      } else {
-                        const existingDistance = (() => {
-                          const ep = unique[existingIndex].properties as DistributionLineProperties | null;
-                          return ep && typeof ep.distance_from_edge === 'number' ? ep.distance_from_edge : Number.POSITIVE_INFINITY;
-                        })();
-                        if (distance < existingDistance) unique[existingIndex] = current;
-                      }
-                      return unique;
-                    }, []);
+                  const allInBuffer = (data?.distribution_1mi?.features || []).filter(
+                    (f: Feature<DistributionLineProperties>) => f.properties != null,
+                  );
+                  const { displayFeatures: processedFeatures } = limitFeaturesForDisplay(allInBuffer);
 
                   const allPropertyKeys = new Set<string>();
-                  processedFeatures.forEach((f: Feature<DistributionLineProperties>) => {
+                  allInBuffer.forEach((f: Feature<DistributionLineProperties>) => {
                     const props = f.properties as any;
                     if (props) Object.keys(props).forEach(key => { if (hasValue(props[key])) allPropertyKeys.add(key); });
                   });
@@ -533,6 +565,13 @@ export const ElectricalInfrastructure: React.FC<ElectricalInfrastructureProps> =
             );
           })()}
         </div>
+      )}
+
+      {activeTab === BESS_DISTRIBUTION_TAB_ID && includesBess && (
+        <BessDistributionCategoryPanel
+          bessDistribution1mi={data?.bess_distribution_1mi as BessDistribution1MiLike | undefined}
+          screenshots={screenshots}
+        />
       )}
 
       {activeTab === 'transmission' && (

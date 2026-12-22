@@ -205,9 +205,15 @@
   padding: 0;
   max-height: 800px;
   width: auto;
-  min-width: 320px;
-  max-width: min(550px, 90vw);
+  min-width: 300px;
+  max-width: min(420px, 92vw);
   overflow: hidden; /* Ensure content doesn't overflow rounded corners */
+}
+
+/* Report-map BESS hover: 10% wider than the standard 420px popup. */
+.custom-popup.bess-distribution-popup .mapboxgl-popup-content {
+  min-width: 330px;
+  max-width: min(462px, 92vw);
 }
 
 .custom-popup .popup-container {
@@ -244,8 +250,10 @@
 }
 
 .custom-popup .popup-table {
-  @apply w-full border-separate border-spacing-0;
-  table-layout: auto;
+  @apply w-full border-separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  width: 100%;
 }
 
 .custom-popup .popup-table tbody:not(:first-child) .popup-group-header {
@@ -261,19 +269,38 @@
 }
 
 .custom-popup .popup-label {
-  @apply py-2 px-3 align-top;
+  @apply py-2 align-top;
+  padding-left: 0.5rem;
+  padding-right: 0.75rem;
   word-wrap: break-word;
   overflow-wrap: break-word;
-  max-width: 150px;
-  min-width: 100px;
+  width: 34%;
+  max-width: 34%;
 }
 
 .custom-popup .popup-value {
-  @apply py-2 px-3 align-top;
-  word-wrap: break-word;
-  overflow-wrap: break-word;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  @apply py-2 align-top;
+  padding-left: 0.75rem;
+  padding-right: 0.5rem;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  overflow: visible;
+  white-space: normal;
+  width: 66%;
+  max-width: 66%;
+}
+
+/* Long Gridforce / external URLs wrap across 2–3 lines inside the narrower box */
+.custom-popup .popup-value a,
+.custom-popup a {
+  @apply text-primary hover:text-primary/80 transition-colors duration-200;
+  text-decoration: underline;
+  display: inline-block;
+  max-width: 100%;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.35;
 }
 
 .custom-popup .mapboxgl-popup-close-button {
@@ -289,12 +316,6 @@
 
 .custom-popup strong {
   @apply text-primary font-medium;
-}
-
-/* Add styles for popup links */
-.custom-popup a {
-  @apply text-primary hover:text-primary/80 transition-colors duration-200;
-  text-decoration: underline;
 }
 
 /* Datacenter popup image loader */

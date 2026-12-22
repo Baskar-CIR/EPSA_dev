@@ -67,6 +67,48 @@ The old single-band layer `epsa:ASCE722_Wind_RC_II_MRI700_Vmph` and
   reachable GeoServer, or `ASCE_WIND_RASTER_PATH` to the 4-band `ASCE722_Wind_RC_I-IV_Vmph_3857.tif`: wind
   speeds and the wind zone map then come from the file when GeoServer cannot be reached.
 
+# BESS distribution lines (`epsa:us_bess_distribution_line`)
+
+Partitioned PostGIS table `public.us_bess_distribution_line` (parent + utility child tables).
+Columns used on the map: `category` (`charging` / `discharging`), `sub_category`, `owner_name`, `geom` (EPSG:4326).
+
+The default SLD uses **one purple** (`#7C3AED`) for the whole BESS layer (no charging/discharging color split):
+
+| Geometry | Style |
+|----------|--------|
+| **Line** / MultiLineString | Thick purple stroke |
+| **Polygon** / MultiPolygon | Soft purple fill (~28%) + hairline outline |
+
+Category (`charging` / `discharging`) remains in attributes/popups; map tiles do not color by category.
+
+## Publish the layer
+
+1. GeoServer: existing PostGIS store → **Add layer** → `us_bess_distribution_line`.
+2. **Data** tab: declared SRS **EPSG:4326**, handling **Force declared**, compute native + lat/lon bounding boxes.
+3. Styles → **Add new style** (or edit existing) in workspace `epsa`:
+   - Name: `us_bess_distribution_line`
+   - Paste / upload [`us_bess_distribution_line.sld`](us_bess_distribution_line.sld) (**re-publish after Option B/C geometry split**).
+4. Layers → `epsa:us_bess_distribution_line` → **Publishing** → set **`us_bess_distribution_line`** as the **default style** → Save.
+5. Enable **CQL** for the layer (default for PostGIS).
+6. Seed tile cache / hard-refresh the map — WMS PNGs are cached; old purple fishnet tiles stay until the style is live and tiles refresh.
+
+## How EPSA requests tiles
+
+The map uses **WMS GetMap** with an **empty** `STYLES=` (layer default style), zoom **12+**, and a single BESS checkbox (no category CQL filter):
+
+```
+LAYERS=epsa:us_bess_distribution_line
+STYLES=
+```
+
+All BESS geometries are drawn purple by the default SLD. Click GetFeatureInfo still returns overlapping features so the CombinedPopup can cycle Charging / Discharging attribute tabs with ◀ ▶.
+
+If tiles return `No such style: …`, the layer has no default style: complete step 4 above. The app does **not** pass `STYLES=us_bess_distribution_line` in the URL anymore.
+
+## Check
+
+Layer preview at zoom 12+ in NY/Northeast; network tab should return PNG, not XML `ServiceException`.
+
 # Flood Hazard Zones style (`epsa:floodland`)
 
 [`floodland.sld`](floodland.sld) styles the FEMA flood hazard layer with eight polygon-fill rules (0.6 opacity):

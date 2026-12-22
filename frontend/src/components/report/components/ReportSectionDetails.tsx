@@ -44,7 +44,9 @@ export const ReportSectionDetails: React.FC<ReportSectionDetailsProps> = ({
   sectionData,
   error,
   isLoading,
-  sections
+  sections,
+  projectType,
+  projectComponents,
 }) => {
  
   // Retry function for section-specific errors
@@ -120,7 +122,12 @@ export const ReportSectionDetails: React.FC<ReportSectionDetailsProps> = ({
       case 'energy-yield-analysis':
         return <EnergyYieldAnalysis />;
       case 'electrical':
-        return <ElectricalInfrastructure />;
+        return (
+          <ElectricalInfrastructure
+            projectType={projectType}
+            projectComponents={projectComponents}
+          />
+        );
       case 'existing-datacenters':
         return <ExistingDatacenters />;
       case 'power-plants':

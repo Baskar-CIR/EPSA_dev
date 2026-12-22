@@ -32,6 +32,7 @@ EXPECTED_US_TABLES = {
     ("electrical", "transmission_lines"): "public.transmission_lines",
     ("electrical", "distribution_lines"): "public.us_distribution_lines",
     ("electrical", "distribution_lines_leadgen"): "public.us_distribution_lines_leadgen",
+    ("electrical", "bess_distribution_lines"): "public.us_bess_distribution_line",
     ("electrical", "substations"): "public.us_substations",
     ("electrical", "service_territory"): "public.electric_retail_service_territory",
     ("electrical", "eia_prices"): "public.eia_monthly_average_electricity_price",

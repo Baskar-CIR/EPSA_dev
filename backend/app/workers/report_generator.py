@@ -34,6 +34,7 @@ from app.services import report_job_service as jobs
 from app.services import report_job_status as js
 from app.services.geoserver_service import set_geoserver_user_token
 from app.services.job_queue_service import get_report_job_user_token, pop_report_job_notify_fingerprint
+from app.services.project_types import project_types
 from app.services.screenshot_capture_service import (
     capture_screenshots_for_report_async,
     capture_screenshots_streaming_async,
@@ -124,6 +125,7 @@ async def _process_report_job(job_id: str, state: Dict[str, Any]) -> None:
         )
         if job.project_type:
             proj_type = str(job.project_type).lower()
+        tech_types = project_types(proj_type, proj_components)
 
         request = FullReportRequest(
             project_id=project_id,
@@ -151,6 +153,7 @@ async def _process_report_job(job_id: str, state: Dict[str, Any]) -> None:
                 project_id=project_id,
                 job_id=str(job_id),
                 with_hurricanes=not selected_sections or "hurricanes" in selected_backend_sections(selected_sections),
+                project_types=tech_types,
             )
         )
 
@@ -212,7 +215,9 @@ async def _process_report_job(job_id: str, state: Dict[str, Any]) -> None:
             )
             try:
                 screenshots = await asyncio.wait_for(
-                    capture_screenshots_for_report_async(geojson, results, project_id, str(job_id)),
+                    capture_screenshots_for_report_async(
+                        geojson, results, project_id, str(job_id), project_types=tech_types
+                    ),
                     SCREENSHOT_FINALIZE_TIMEOUT_S,
                 )
             except Exception as fallback_err:

@@ -81,7 +81,7 @@ async def test_returns_the_three_paid_packs_with_plan_matrix_prices(packs_client
     packs = {pack["packId"]: pack for pack in body["packs"]}
     assert set(packs) == {"explorer", "infrastructure", "market_intelligence"}
     assert packs["explorer"]["layerCount"] == 22
-    assert packs["infrastructure"]["layerCount"] == 29
+    assert packs["infrastructure"]["layerCount"] == 30
     assert packs["market_intelligence"]["layerCount"] == 16
 
     prices = {p["billingOption"]: p for p in packs["explorer"]["prices"]}

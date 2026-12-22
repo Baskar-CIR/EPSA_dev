@@ -45,6 +45,28 @@ export const formatCoverData = (input: unknown): string => {
   return '-';
 };
 
+const HTML_ESCAPES: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+/** Escape text for use in HTML element content or a quoted attribute value. */
+export const escapeHtml = (value: unknown): string =>
+  String(value ?? '').replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
+
+/** Normalised URL when `value` is an absolute http(s) URL; null for javascript:, data:, malformed, etc. */
+export const safeHttpUrl = (value: string): string | null => {
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+};
+
 export const createLink = (url: string, text: string): string => {
   return `<a href="${url}" target="_blank" class="text-primary hover:text-primary/80 underline">${text}</a>`;
 };

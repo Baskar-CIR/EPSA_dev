@@ -1796,6 +1796,8 @@ def compute_processed_aoi(
                 "floodlands": True,
                 "waterBodies": True,
                 "transmission": False,
+                "distributionSolar": False,
+                "distributionBess": False,
                 "roads": True,
                 "buildings": True,
                 "treeCanopy": True
@@ -1806,6 +1808,9 @@ def compute_processed_aoi(
             constraint_types["federalWetlands"] = constraint_types.get("wetlands", True)
             logger.info("Converting legacy 'wetlands' constraint to 'federalWetlands' for backward compatibility")
         
+        distribution_solar_fc = {"type": "FeatureCollection", "features": []}
+        distribution_bess_fc = {"type": "FeatureCollection", "features": []}
+
         try:
             constraint_data = parallel_data_fetch(boundary_union, constraint_types, tree_canopy_threshold)
             federal_wetland_fc = constraint_data["federalWetlands"]
@@ -1813,6 +1818,12 @@ def compute_processed_aoi(
             floodland_fc = constraint_data["floodlands"]
             water_body_fc = constraint_data["waterBodies"]
             transmission_fc = constraint_data["transmission"]
+            distribution_solar_fc = constraint_data.get(
+                "distributionSolar", {"type": "FeatureCollection", "features": []}
+            )
+            distribution_bess_fc = constraint_data.get(
+                "distributionBess", {"type": "FeatureCollection", "features": []}
+            )
             roads_fc = constraint_data["roads"]
             buildings_fc = constraint_data["buildings"]
             tree_canopy_fc = constraint_data.get("treeCanopy", {"type": "FeatureCollection", "features": []})
@@ -1829,6 +1840,8 @@ def compute_processed_aoi(
             floodland_fc = {"type": "FeatureCollection", "features": []}
             water_body_fc = {"type": "FeatureCollection", "features": []}
             transmission_fc = {"type": "FeatureCollection", "features": []}
+            distribution_solar_fc = {"type": "FeatureCollection", "features": []}
+            distribution_bess_fc = {"type": "FeatureCollection", "features": []}
             roads_fc = {"type": "FeatureCollection", "features": []}
             buildings_fc = {"type": "FeatureCollection", "features": []}
             tree_canopy_fc = {"type": "FeatureCollection", "features": []}
@@ -1845,6 +1858,12 @@ def compute_processed_aoi(
                     water_body_fc = clip_project_waterbodies(union_wkb)
                 if constraint_types.get("transmission", False):
                     transmission_fc = clip_project_transmission(union_wkb)
+                if constraint_types.get("distributionSolar", False):
+                    from app.api.v1.electric_infra import clip_project_distribution_lines
+                    distribution_solar_fc = clip_project_distribution_lines(union_wkb, 1.0)
+                if constraint_types.get("distributionBess", False):
+                    from app.api.v1.electric_infra import clip_project_bess_distribution_lines
+                    distribution_bess_fc = clip_project_bess_distribution_lines(union_wkb, 1.0)
                     
                 if constraint_types.get("roads", False):
                     roads_fc = clip_project_roads(union_wkb)
@@ -2341,6 +2360,8 @@ def compute_processed_aoi(
                 "floodlands": floodland_fc,             # Changed to plural to match request
                 "waterBodies": water_body_fc,
                 "transmission": transmission_fc,
+                "distributionSolar": distribution_solar_fc,
+                "distributionBess": distribution_bess_fc,
                 "buildings": buildings_fc,
                 "roads": roads_fc,
                 "treeCanopy": tree_canopy_fc,
@@ -2382,6 +2403,8 @@ def parallel_data_fetch(boundary_union: Union[Polygon, MultiPolygon], constraint
             "floodlands": True,
             "waterBodies": True,
             "transmission": False,
+            "distributionSolar": False,
+            "distributionBess": False,
             "roads": True,
             "buildings": True,
             "treeCanopy": True
@@ -2440,6 +2463,26 @@ def parallel_data_fetch(boundary_union: Union[Polygon, MultiPolygon], constraint
                 logger.error(f"Error fetching transmission: {str(e)}")
                 return {"type": "FeatureCollection", "features": []}
         return {"type": "FeatureCollection", "features": []}
+
+    def fetch_distribution_solar():
+        if constraint_types.get("distributionSolar", False):
+            try:
+                from app.api.v1.electric_infra import clip_project_distribution_lines
+                return clip_project_distribution_lines(union_wkb, 1.0)
+            except Exception as e:
+                logger.error(f"Error fetching solar distribution lines: {str(e)}")
+                return {"type": "FeatureCollection", "features": []}
+        return {"type": "FeatureCollection", "features": []}
+
+    def fetch_distribution_bess():
+        if constraint_types.get("distributionBess", False):
+            try:
+                from app.api.v1.electric_infra import clip_project_bess_distribution_lines
+                return clip_project_bess_distribution_lines(union_wkb, 1.0)
+            except Exception as e:
+                logger.error(f"Error fetching BESS distribution lines: {str(e)}")
+                return {"type": "FeatureCollection", "features": []}
+        return {"type": "FeatureCollection", "features": []}
     
     def fetch_roads():
         if constraint_types.get('roads', False):
@@ -2475,6 +2518,8 @@ def parallel_data_fetch(boundary_union: Union[Polygon, MultiPolygon], constraint
         future_floodlands = executor.submit(fetch_floodlands)
         future_waterbodies = executor.submit(fetch_waterbodies)
         future_transmission = executor.submit(fetch_transmission)
+        future_distribution_solar = executor.submit(fetch_distribution_solar)
+        future_distribution_bess = executor.submit(fetch_distribution_bess)
         future_roads = executor.submit(fetch_roads)
         future_buildings = executor.submit(fetch_buildings)
         future_tree_canopy = executor.submit(fetch_tree_canopy)
@@ -2485,6 +2530,8 @@ def parallel_data_fetch(boundary_union: Union[Polygon, MultiPolygon], constraint
         floodlands_fc = future_floodlands.result()
         waterbodies_fc = future_waterbodies.result()
         transmission_fc = future_transmission.result()
+        distribution_solar_fc = future_distribution_solar.result()
+        distribution_bess_fc = future_distribution_bess.result()
         roads_fc = future_roads.result()
         buildings_fc = future_buildings.result()
         tree_canopy_fc = future_tree_canopy.result()
@@ -2497,6 +2544,8 @@ def parallel_data_fetch(boundary_union: Union[Polygon, MultiPolygon], constraint
         "floodlands": floodlands_fc,
         "waterBodies": waterbodies_fc,
         "transmission": transmission_fc,
+        "distributionSolar": distribution_solar_fc,
+        "distributionBess": distribution_bess_fc,
         "roads": roads_fc,
         "buildings": buildings_fc,
         "treeCanopy": tree_canopy_fc

@@ -733,7 +733,7 @@ def create_complete_toc_report(request: ReportRequest) -> bytes:
             if section.electricalInfrastructureData:
                 # logger.info("Processing Electrical Infrastructure section...")
                 processor = ElectricalInfrastructureProcessor(state_manager, styles)
-                content = processor.process_section(section)
+                content = processor.process_section(section, request=request)
                 story.extend(keep_subsection_headings_with_content(content))
                 # logger.info(f"Electrical Infrastructure section processed - added {len(content)} flowables")
             else:

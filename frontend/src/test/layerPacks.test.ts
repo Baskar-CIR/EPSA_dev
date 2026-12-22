@@ -32,14 +32,14 @@ describe('layer pack catalog', () => {
     // and "Archaeological Places (State)" have no state key to gate.
     expect(PACK_LAYER_KEYS[FREE_PACK]).toHaveLength(3);
     expect(PACK_LAYER_KEYS[EXPLORER_PACK]).toHaveLength(20);
-    expect(PACK_LAYER_KEYS[INFRASTRUCTURE_PACK]).toHaveLength(29);
+    expect(PACK_LAYER_KEYS[INFRASTRUCTURE_PACK]).toHaveLength(30);
     expect(PACK_LAYER_KEYS[MARKET_INTELLIGENCE_PACK]).toHaveLength(16);
   });
 
   it('assigns each layer to exactly one pack', () => {
     const keys = Object.values(PACK_LAYER_KEYS).flat();
-    expect(keys).toHaveLength(68);
-    expect(new Set(keys).size).toBe(68);
+    expect(keys).toHaveLength(69);
+    expect(new Set(keys).size).toBe(69);
   });
 
   it('covers every toggle in LayerPanel, and invents none', () => {
@@ -111,7 +111,7 @@ const ALL_PACKS = [
 const ADVERTISED: Record<string, number> = {
   [FREE_PACK]: 3,
   [EXPLORER_PACK]: 22,
-  [INFRASTRUCTURE_PACK]: 29,
+  [INFRASTRUCTURE_PACK]: 30,
   [MARKET_INTELLIGENCE_PACK]: 16,
 };
 
@@ -175,8 +175,8 @@ describe('pack layer listings', () => {
       expect(names).not.toContain(child);
     }
     expect(entries.find((e) => e.name === 'FCC & FAA')?.count).toBe(5);
-    // 29 layers across 15 rows once both groups collapse.
-    expect(entries).toHaveLength(15);
+    // 30 layers across 16 rows once both groups collapse.
+    expect(entries).toHaveLength(16);
   });
 
   it('marks how many layers each grouped row stands for', () => {

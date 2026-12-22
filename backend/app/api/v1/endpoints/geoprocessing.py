@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from typing import Dict, Any, List, Optional
 from app.api.v1.processed_aoi import compute_processed_aoi, clip_raster_to_polygons, DatabaseConnectionError, DataProcessingError, get_db_connection
 from app.services.flood_zone_policy import excluded_flood_zone_sql
+from app.services.electrical_distribution_payload import bound_electrical_distribution_payload
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from datetime import datetime
@@ -159,6 +160,7 @@ class ElectricalInfraResponse(BaseModel):
     
     # Small projects (< 10 MW AC)
     distribution_1mi: Optional[Dict[str, Any]] = None
+    bess_distribution_1mi: Optional[Dict[str, Any]] = None
     
     # Common for both project types (5-mile radius)
     transmission_5mi: Optional[Dict[str, Any]] = None
@@ -2728,11 +2730,13 @@ async def electrical_infra(request: ElectricalInfraRequest, current_user=Depends
     # Add project-type specific data
     if infra["project_type"] == "small":
         response_data.update({
-            "distribution_1mi": infra.get("distribution_1mi")
+            "distribution_1mi": infra.get("distribution_1mi"),
+            "bess_distribution_1mi": infra.get("bess_distribution_1mi"),
         })
     else:  # large project
         response_data.update({
             "distribution_1mi": infra.get("distribution_1mi"),
+            "bess_distribution_1mi": infra.get("bess_distribution_1mi"),
             "gen_tie_distance_miles": infra.get("gen_tie_distance_miles")
         })
 
@@ -2744,7 +2748,10 @@ async def electrical_infra(request: ElectricalInfraRequest, current_user=Depends
     # Add project location
     project_location = project.get("projectLocation")
     response_data["project_location"] = project_location
-    
+
+    # The report stores, streams and caches this payload: keep only the lines it shows, plus totals.
+    bound_electrical_distribution_payload(response_data)
+
     return ElectricalInfraResponse(**response_data)
 
 async def powerplants_infra(request: PowerPlantInfraRequest, current_user=Depends(get_current_user)):

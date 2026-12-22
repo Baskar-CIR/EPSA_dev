@@ -174,16 +174,45 @@ def _us_map_nodes() -> List[MapLayerCatalogNode]:
                     layerStateKeys=["transmissionLines"],
                 ),
                 MapLayerCatalogNode(
+                    id="distributionLinesGroup",
+                    title="Distribution Lines",
+                    category="Infrastructure",
+                    hideCheckbox=True,
+                    tooltip="Solar hosting-capacity lines and BESS charging/discharging lines.",
+                    children=[
+                        MapLayerCatalogNode(
+                            id="distributionLines",
+                            title="SOLAR",
+                            category="Infrastructure",
+                            layerStateKeys=["distributionLines"],
+                            legendItems=[
+                                MapLayerLegendItem(
+                                    label="Hosting Capacity > 0 kW", color="#00FF00"
+                                ),
+                                MapLayerLegendItem(
+                                    label="Hosting Capacity <= 0 kW", color="#FF0000"
+                                ),
+                            ],
+                            dataSource="Distribution Lines from EIA",
+                        ),
+                        MapLayerCatalogNode(
+                            id="bessDistributionLine",
+                            title="BESS",
+                            category="Infrastructure",
+                            layerStateKeys=["bessDistributionLine"],
+                            tooltip="BESS distribution lines and network areas in a single purple style. Zoom to level 12 or closer.",
+                            legendItems=[
+                                MapLayerLegendItem(label="BESS (lines and areas)", color="#7C3AED"),
+                            ],
+                            dataSource="EPSA",
+                        ),
+                    ],
+                ),
+                MapLayerCatalogNode(
                     id="substations",
                     title="Substations",
                     category="Infrastructure",
                     layerStateKeys=["substations"],
-                ),
-                MapLayerCatalogNode(
-                    id="distributionLines",
-                    title="Distribution Lines",
-                    category="Infrastructure",
-                    layerStateKeys=["distributionLines"],
                 ),
             ],
         ),

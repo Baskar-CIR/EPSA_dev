@@ -15,6 +15,11 @@ import {
   ZoningApiData,
   ZoningFeature,
 } from "../types/reportSectionTypes";
+import {
+  ELECTRICAL_DISTRIBUTION_DISPLAY_LIMIT,
+  distributionTotalCount,
+} from "./electricalDistributionDisplayLimit";
+import { filterBessPropertiesForPdfExport } from "./bessPdfBlueColumns";
 
 export interface ReportGenerationRequest {
   projectNo: string;
@@ -714,38 +719,34 @@ export async function generateReport(
                   .join(", ") || "-",
               website: feature.properties?.website || "-",
             })),
-          distribution_lines: (() => {
-            const features = (electricalInfraData.distribution_1mi?.features || [])
-              .filter((f: any) => f && f.properties);
-            // Deduplicate by feeder_id (when present) keeping the closest segment; include items without feeder_id
-            const deduped: any[] = features.reduce((unique: any[], current: any) => {
-              const feederId = current.properties?.feeder_id;
-              const distance = current.properties?.distance_from_edge;
-              // If no feeder_id, include as-is (cannot dedupe reliably)
-              if (!feederId) {
-                unique.push(current);
-                return unique;
-              }
-              const existingIndex = unique.findIndex(
-                (f: any) => f.properties?.feeder_id === feederId
-              );
-              if (existingIndex === -1) {
-                unique.push(current);
-              } else {
-                // Prefer the one with smaller distance if available
-                const existingDist = unique[existingIndex].properties?.distance_from_edge ?? Number.POSITIVE_INFINITY;
-                const currentDist = distance ?? Number.POSITIVE_INFINITY;
-                if (currentDist < existingDist) {
-                  unique[existingIndex] = current;
-                }
-              }
-              return unique;
-            }, []);
-            return deduped.map((feature: any) => ({
-              // accepting all properties
-              ...feature.properties,
-            }));
-          })(),
+          distribution_lines: hasProjectType(request, "solar")
+            ? (() => {
+                const features = (electricalInfraData.distribution_1mi?.features || [])
+                  .filter((f: any) => f && f.properties)
+                  .sort((a: any, b: any) => {
+                    const da = Number(a.properties?.distance_from_edge ?? Number.POSITIVE_INFINITY);
+                    const db = Number(b.properties?.distance_from_edge ?? Number.POSITIVE_INFINITY);
+                    return da - db;
+                  });
+                return features
+                  .slice(0, ELECTRICAL_DISTRIBUTION_DISPLAY_LIMIT)
+                  .map((feature: any) => ({ ...feature.properties }));
+              })()
+            : [],
+          bess_distribution_lines: hasProjectType(request, "bess")
+            ? (() => {
+                const features = (electricalInfraData.bess_distribution_1mi?.features || [])
+                  .filter((f: any) => f && f.properties)
+                  .sort((a: any, b: any) => {
+                    const da = Number(a.properties?.distance_from_edge ?? Number.POSITIVE_INFINITY);
+                    const db = Number(b.properties?.distance_from_edge ?? Number.POSITIVE_INFINITY);
+                    return da - db;
+                  });
+                return features.map((feature: any) =>
+                  filterBessPropertiesForPdfExport({ ...feature.properties }),
+                );
+              })()
+            : [],
 
           transmission_lines: (
             electricalInfraData.transmission_5mi?.features || []
@@ -787,8 +788,12 @@ export async function generateReport(
             "Electrical infrastructure analysis includes service territories, distribution lines, transmission lines, and substations within the project vicinity.",
           total_service_territories:
             electricalInfraData.service_territories?.features?.length || 0,
-          total_distribution_lines:
-            electricalInfraData.distribution_1mi?.features?.length || 0,
+          total_distribution_lines: hasProjectType(request, "solar")
+            ? distributionTotalCount(electricalInfraData.distribution_1mi)
+            : 0,
+          total_bess_distribution_lines: hasProjectType(request, "bess")
+            ? distributionTotalCount(electricalInfraData.bess_distribution_1mi)
+            : 0,
           total_transmission_lines:
             electricalInfraData.transmission_5mi?.features?.length || 0,
           total_substations:
@@ -796,13 +801,26 @@ export async function generateReport(
         },
         // Send individual screenshots for each electrical infrastructure subsection
         serviceTerritoriesScreenshot: screenshots["service-territory"],
-        distributionLinesScreenshot: screenshots["distribution"],
+        distributionLinesScreenshot: hasProjectType(request, "solar")
+          ? screenshots["distribution"]
+          : undefined,
+        bessDistributionChargingScreenshot: hasProjectType(request, "bess")
+          ? screenshots["distribution-bess"] || screenshots["distribution-bess-charging"]
+          : undefined,
+        bessDistributionDischargingScreenshot: hasProjectType(request, "bess")
+          ? screenshots["distribution-bess"] || screenshots["distribution-bess-discharging"]
+          : undefined,
+        bessDistributionLinesScreenshot: hasProjectType(request, "bess")
+          ? screenshots["distribution-bess"] ||
+            screenshots["distribution-bess-charging"] ||
+            screenshots["distribution-bess-discharging"]
+          : undefined,
         transmissionLinesScreenshot: screenshots["transmission"],
         substationsScreenshot: screenshots["substations"],
         // Keep the main screenshot for backwards compatibility
         screenshot:
           screenshots["service-territory"] ||
-          screenshots["distribution"] ||
+          (hasProjectType(request, "solar") ? screenshots["distribution"] : undefined) ||
           screenshots["transmission"] ||
           screenshots["substations"],
       });

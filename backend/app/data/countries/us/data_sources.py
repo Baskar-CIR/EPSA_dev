@@ -40,6 +40,7 @@ def us_section_data_sources() -> Dict[str, SectionDataSourceConfig]:
                 "transmission_lines": "public.transmission_lines",
                 "distribution_lines": "public.us_distribution_lines",
                 "distribution_lines_leadgen": "public.us_distribution_lines_leadgen",
+                "bess_distribution_lines": "public.us_bess_distribution_line",
                 "substations": "public.us_substations",
                 "service_territory": "public.electric_retail_service_territory",
                 "eia_prices": "public.eia_monthly_average_electricity_price",

@@ -9,6 +9,16 @@ import { energyCommunityFillColor } from './energyCommunityMapUtils';
 import { ensureWindTurbineIcon } from '@/components/map/config/mapIcons';
 import { DATASET_TABS, datasetTabById, datasetTabFeatures } from './datasetTabs';
 import { api } from '@/lib/api';
+import { oneMileAoiBufferCollection } from './reportBufferUtils';
+import {
+  BESS_DISTRIBUTION_FILL_OPACITY,
+  BESS_DISTRIBUTION_LINE_COLOR,
+  allBessDistributionFeatures,
+  isBessDistributionReportTabId,
+  isJoinedBessLineSet,
+} from './bessDistributionUtils';
+import { limitBessFeaturesForDisplay } from './bessDistributionDisplayLimit';
+import { limitFeaturesForDisplay } from './electricalDistributionDisplayLimit';
 import { PENDING_EVENT } from './mapLoading';
 import { fetchGeoserver, GEOSERVER_BASE_URL } from '@/lib/geoserver';
 import { BasePopup, type GroupedProperties } from '@/components/map/BasePopup';
@@ -35,6 +45,7 @@ import { processSubstationsProperties } from '@/components/map/popup/Substations
 import { processDistributionProperties } from '@/components/map/popup/DistributionLinesPopup';
 import { processWindTurbineProperties } from '@/components/map/popup/WindTurbinePopup';
 import { processFiberOpticCableProperties } from '@/components/map/popup/FiberOpticCablePopup';
+import { buildBessReportMapPopupSections } from './bessDistributionReportPopup';
 import { FLOOD_ZONE_FILL_OPACITY, floodZoneReportColor } from '@/constants/floodZoneStyles';
 
 type PopupFormatter = { title?: (p: Record<string, any>) => string; process: (p: Record<string, any>) => GroupedProperties };
@@ -125,6 +136,20 @@ const ADDED_POPUP_LAYERS = [
   'protected-species-analysis-fill', 'service-territories-fill', 'soil-fill', 'financial-incentives-fill',
   'report-wind-regions-fill', 'report-wind-hurricane-line', 'report-wind-contours-line',
 ];
+
+/** Report-map BESS overlay layers (unified + legacy per-category ids). */
+const BESS_REPORT_HOVER_LAYERS = [
+  'infra-bess-distribution-1mi-line',
+  'infra-bess-distribution-1mi-fill',
+  'infra-bess-distribution-1mi-outline',
+  'infra-bess-distribution-1mi-charging-line',
+  'infra-bess-distribution-1mi-charging-fill',
+  'infra-bess-distribution-1mi-discharging-line',
+  'infra-bess-distribution-1mi-discharging-fill',
+];
+
+const isBessReportLayerId = (layerId: string): boolean =>
+  layerId.includes('bess-distribution') || layerId.includes('infra-bess-distribution');
 
 const CONUS_BOUNDS: [[number, number], [number, number]] = [[-125, 24], [-66.5, 49.5]];
 const WIND_LAYER = 'epsa:ASCE722_Wind_RC_I_IV_Vmph';
@@ -435,8 +460,65 @@ export const useSectionLayers = ({
     return `<div class="popup-container"><div class="popup-title">${title}</div><div class="popup-scroll-container"><div class="popup-content"><table class="popup-table">${body}</table></div></div></div>`;
   }
 
+  /**
+   * Report-map BESS hover: same curated attributes + labels as the layer tables
+   * (Charging / Discharging / Other), not the main-map GetFeatureInfo popup.
+   */
+  function popupHTMLForBessFeatures(
+    features: Array<{ properties?: Record<string, unknown> | null }>,
+  ): string {
+    const sections = buildBessReportMapPopupSections(features);
+    if (!sections.length) {
+      return `<div class="popup-container"><div class="popup-title">BESS Distribution</div><div class="popup-scroll-container"><div class="popup-content"><table class="popup-table"><tbody><tr><td class="popup-label">No attributes</td><td class="popup-value">-</td></tr></tbody></table></div></div></div>`;
+    }
+
+    const body = sections
+      .map((section) => {
+        const categoryHeader = `<tr class="group-header"><td colspan="2" class="popup-group-header">${section.categoryTitle}</td></tr>`;
+        const blocksHtml = section.blocks
+          .map((block) => {
+            const heading = block.heading
+              ? `<tr class="group-header"><td colspan="2" class="popup-group-header">${block.heading}</td></tr>`
+              : '';
+            const rows = block.fields
+              .map(
+                (f) =>
+                  `<tr><td class="popup-label"><strong>${f.label}</strong></td><td class="popup-value">${f.value}</td></tr>`,
+              )
+              .join('');
+            return `${heading}${rows}`;
+          })
+          .join('');
+        return `<tbody>${categoryHeader}${blocksHtml}</tbody>`;
+      })
+      .join('');
+
+    return `<div class="popup-container"><div class="popup-title">BESS Distribution</div><div class="popup-scroll-container"><div class="popup-content"><table class="popup-table">${body}</table></div></div></div>`;
+  }
+
+  function bessHoverFeatureKey(
+    features: Array<{ id?: string | number; properties?: Record<string, unknown> | null }>,
+  ): string {
+    const ids = features
+      .map((f) => {
+        const p = (f.properties || {}) as Record<string, unknown>;
+        return [
+          f.id ?? '',
+          p.circuit_id ?? '',
+          p.category ?? '',
+          p.sub_category ?? '',
+          p.owner_name ?? '',
+        ].join('|');
+      })
+      .sort();
+    return `bess|${ids.join(';;')}`;
+  }
+
   /** Popup HTML for a report-map feature: the main map's formatter when it finds fields, else the raw table. */
   function popupHTMLForLayer(layerId: string, properties: Record<string, any>): string {
+    if (isBessReportLayerId(layerId)) {
+      return popupHTMLForBessFeatures([{ properties }]);
+    }
     const entry = REPORT_POPUP_FORMATTERS.find(([prefix]) => layerId.startsWith(prefix))?.[1];
     if (entry) {
       try {
@@ -452,6 +534,7 @@ export const useSectionLayers = ({
   }
 
   function getPopupTitleForLayer(layerId: string): string {
+    if (isBessReportLayerId(layerId)) return 'BESS Distribution';
     if (layerId.includes('distribution')) return 'Distribution Feature';
     if (layerId.includes('transmission')) return 'Transmission Line';
     if (layerId.includes('substation')) return 'Substation';
@@ -484,9 +567,20 @@ export const useSectionLayers = ({
    * at once; the pointer inside it keeps it open (scrolling, dragging) and leaving both closes it
    * after a delay.
    */
-  function createHoverPopup(mapInstance: mapboxgl.Map, showDelayMs: number, hideDelayMs: number) {
+  function createHoverPopup(
+    mapInstance: mapboxgl.Map,
+    showDelayMs: number,
+    hideDelayMs: number,
+    options?: { className?: string; maxWidth?: string },
+  ) {
     // Offset: a gap between pointer and popup, so the neighbouring feature stays reachable.
-    const popup = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, className: 'custom-popup', offset: 12 });
+    const popup = new mapboxgl.Popup({
+      closeButton: false,
+      closeOnClick: false,
+      className: options?.className ?? 'custom-popup',
+      maxWidth: options?.maxWidth ?? '420px',
+      offset: 12,
+    });
     let showTimer: any = null;
     let hideTimer: any = null;
     let boundEl: HTMLElement | null = null;
@@ -556,8 +650,28 @@ export const useSectionLayers = ({
     showDelayMs = 150,
     hideDelayMs = 600
   ): () => void {
-    const tooltip = createHoverPopup(mapInstance, showDelayMs, hideDelayMs);
+    const isBessLayer = isBessReportLayerId(layerId);
+    const tooltip = createHoverPopup(
+      mapInstance,
+      showDelayMs,
+      hideDelayMs,
+      isBessLayer
+        ? { className: 'custom-popup bess-distribution-popup', maxWidth: '462px' }
+        : undefined,
+    );
     const onMove = (e: any) => {
+      // BESS: gather every overlapping segment so Charging + Discharging + Other all show.
+      if (isBessLayer) {
+        const drawn = BESS_REPORT_HOVER_LAYERS.filter((id) => mapInstance.getLayer(id));
+        const features = drawn.length
+          ? mapInstance.queryRenderedFeatures(e.point, { layers: drawn })
+          : (e.features || []);
+        if (!features.length) return;
+        tooltip.hover(e.lngLat, bessHoverFeatureKey(features), () =>
+          popupHTMLForBessFeatures(features),
+        );
+        return;
+      }
       const feature = e.features && e.features[0];
       if (!feature || !feature.properties) return;
       tooltip.hover(e.lngLat, featureKey(layerId, feature), () => popupHTMLForLayer(layerId, feature.properties));
@@ -569,6 +683,42 @@ export const useSectionLayers = ({
     return () => {
       try { mapInstance.off('mousemove', layerId, onMove); } catch {}
       try { mapInstance.off('mouseleave', layerId, onLeave); } catch {}
+      tooltip.remove();
+    };
+  }
+
+  /**
+   * Single map-level hover for all BESS report layers: one popup with every
+   * overlapping category/sub_category at the pointer.
+   */
+  function attachBessHoverTooltip(
+    mapInstance: mapboxgl.Map,
+    showDelayMs = 150,
+    hideDelayMs = 600,
+  ): () => void {
+    // 10% wider than the standard 420px report hover popup.
+    const tooltip = createHoverPopup(mapInstance, showDelayMs, hideDelayMs, {
+      className: 'custom-popup bess-distribution-popup',
+      maxWidth: '462px',
+    });
+    const onMove = (e: mapboxgl.MapMouseEvent) => {
+      const drawn = BESS_REPORT_HOVER_LAYERS.filter((id) => mapInstance.getLayer(id));
+      if (!drawn.length) {
+        tooltip.scheduleHide();
+        return;
+      }
+      const features = mapInstance.queryRenderedFeatures(e.point, { layers: drawn });
+      if (!features.length) {
+        tooltip.scheduleHide();
+        return;
+      }
+      tooltip.hover(e.lngLat, bessHoverFeatureKey(features), () =>
+        popupHTMLForBessFeatures(features),
+      );
+    };
+    mapInstance.on('mousemove', onMove);
+    return () => {
+      try { mapInstance.off('mousemove', onMove); } catch {}
       tooltip.remove();
     };
   }
@@ -591,6 +741,16 @@ export const useSectionLayers = ({
         return;
       }
       const layerId = (feature.layer && (feature.layer as any).id) || '';
+      if (isBessReportLayerId(layerId)) {
+        const bessDrawn = BESS_REPORT_HOVER_LAYERS.filter((id) => mapInstance.getLayer(id));
+        const bessFeatures = bessDrawn.length
+          ? mapInstance.queryRenderedFeatures(e.point, { layers: bessDrawn })
+          : features;
+        tooltip.hover(e.lngLat, bessHoverFeatureKey(bessFeatures), () =>
+          popupHTMLForBessFeatures(bessFeatures),
+        );
+        return;
+      }
       tooltip.hover(e.lngLat, featureKey(layerId, feature), () => popupHTMLForLayer(layerId, feature.properties as any));
     };
     mapInstance.on('mousemove', onMove);
@@ -612,6 +772,12 @@ export const useSectionLayers = ({
       'infra-distribution-1mi-line', 'infra-distribution-1mi-points', 'infra-distribution-1mi-fill',
       'infra-distribution-1mi-line-labels', 'infra-distribution-1mi-point-labels', 'infra-distribution-1mi-polygon-labels',
       'distribution-circle-1mi-line',
+      // Legacy BESS ids + category-suffixed ids (charging / discharging)
+      'infra-bess-distribution-1mi-line', 'infra-bess-distribution-1mi-fill', 'infra-bess-distribution-1mi-outline',
+      'bess-distribution-circle-1mi-line',
+      'infra-bess-distribution-1mi-charging-line', 'infra-bess-distribution-1mi-charging-fill',
+      'infra-bess-distribution-1mi-discharging-line', 'infra-bess-distribution-1mi-discharging-fill',
+      'bess-distribution-circle-1mi-charging-line', 'bess-distribution-circle-1mi-discharging-line',
       'infra-transmission-5mi-line', 'infra-transmission-5mi-labels', 'transmission-circle-5mi-line',
       'infra-substations-5mi-circle', 'infra-substations-5mi-fill', 'infra-substations-5mi-outline', 'infra-substations-5mi-centroid', 'infra-substations-5mi-labels', 'substations-circle-5mi-line','substations-buffer',
       // Environmental layers
@@ -672,6 +838,10 @@ export const useSectionLayers = ({
       // Battery sizing sources
       'battery-layout-cores-source', 'battery-layout-roads-source', 'battery-layout-fence-source',
       'service-territories-source', 'infra-distribution-1mi', 'distribution-circle-1mi',
+      // Legacy BESS ids + category-suffixed ids (charging / discharging)
+      'infra-bess-distribution-1mi', 'bess-distribution-circle-1mi',
+      'infra-bess-distribution-1mi-charging', 'infra-bess-distribution-1mi-discharging',
+      'bess-distribution-circle-1mi-charging', 'bess-distribution-circle-1mi-discharging',
       'infra-transmission-5mi', 'transmission-circle-5mi', 'infra-substations-5mi', 'substations-circle-5mi','substations-buffer-source',
       'wetlands-source', 'federal-wetlands-source', 'land-cover-source', 'state-wetlands-source', 'fema-source', 'te-species-source',
       'protected-species-analysis-source',
@@ -902,8 +1072,10 @@ export const useSectionLayers = ({
             hasData = true;
           }
         });
-      } else if (tabId === 'distribution') {
-        
+      } else if (
+        tabId === 'distribution' ||
+        isBessDistributionReportTabId(tabId)
+      ) {
         useBuffer = true;
         bufferMiles = 1;
       } else if (tabId === 'transmission') {
@@ -2658,11 +2830,21 @@ export const useSectionLayers = ({
       'infra-distribution-1mi-line', 'infra-distribution-1mi-points', 'infra-distribution-1mi-fill',
       'infra-distribution-1mi-line-labels', 'infra-distribution-1mi-point-labels', 'infra-distribution-1mi-polygon-labels',
       'distribution-circle-1mi-line',
+      // Legacy BESS ids + category-suffixed ids (charging / discharging)
+      'infra-bess-distribution-1mi-line', 'infra-bess-distribution-1mi-fill', 'infra-bess-distribution-1mi-outline',
+      'bess-distribution-circle-1mi-line',
+      'infra-bess-distribution-1mi-charging-line', 'infra-bess-distribution-1mi-charging-fill',
+      'infra-bess-distribution-1mi-discharging-line', 'infra-bess-distribution-1mi-discharging-fill',
+      'bess-distribution-circle-1mi-charging-line', 'bess-distribution-circle-1mi-discharging-line',
       'infra-transmission-5mi-line', 'infra-transmission-5mi-labels', 'transmission-circle-5mi-line',
       'infra-substations-5mi-circle', 'infra-substations-5mi-labels', 'substations-circle-5mi-line', 'substations-buffer'
     ];
     const electricalSources = [
       'service-territories-source', 'infra-distribution-1mi', 'distribution-circle-1mi',
+      // Legacy BESS ids + category-suffixed ids (charging / discharging)
+      'infra-bess-distribution-1mi', 'bess-distribution-circle-1mi',
+      'infra-bess-distribution-1mi-charging', 'infra-bess-distribution-1mi-discharging',
+      'bess-distribution-circle-1mi-charging', 'bess-distribution-circle-1mi-discharging',
       'infra-transmission-5mi', 'transmission-circle-5mi', 'infra-substations-5mi', 'substations-circle-5mi', 'substations-buffer-source'
     ];
 
@@ -2792,10 +2974,15 @@ export const useSectionLayers = ({
       case 'distribution':
         // Distribution lines: show when data is available (1-mile search radius)
         if (electricalData?.distribution_1mi) {
-          
+          const { displayFeatures: distDisplayFeatures } = limitFeaturesForDisplay(
+            electricalData.distribution_1mi.features || [],
+          );
           mapInstance.addSource('infra-distribution-1mi', {
             type: 'geojson',
-            data: electricalData.distribution_1mi
+            data: {
+              type: 'FeatureCollection',
+              features: distDisplayFeatures,
+            },
           });
 
           // Line layer (≤ 1 mi) - color by hosting capacity
@@ -2803,7 +2990,7 @@ export const useSectionLayers = ({
             id: 'infra-distribution-1mi-line',
             type: 'line',
             source: 'infra-distribution-1mi',
-            filter: ['==', '$type', 'LineString'],
+            filter: ['in', ['geometry-type'], ['literal', ['LineString', 'MultiLineString']]],
             paint: {
               'line-color': [
                 'case',
@@ -2954,15 +3141,11 @@ export const useSectionLayers = ({
             }
           });
 
-          // Add 1-mile buffer circle for distribution
+          // 1-mile AOI buffer (matches backend distribution clip)
           if (aoiFeatures && aoiFeatures.length > 0) {
-            const aoiFC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: aoiFeatures };
-            const centerPt = turf.centerOfMass(aoiFC).geometry;
-            const circle1 = turf.circle(centerPt, 1, { steps: 64, units: 'miles' });
-            
             mapInstance.addSource('distribution-circle-1mi', {
               type: 'geojson',
-              data: { type: 'FeatureCollection', features: [circle1] }
+              data: oneMileAoiBufferCollection(aoiFeatures),
             });
             
             mapInstance.addLayer({
@@ -2970,7 +3153,8 @@ export const useSectionLayers = ({
               type: 'line',
               source: 'distribution-circle-1mi',
               paint: {
-                'line-color': '#FF0000',
+                // Match screenshot / legend: gold dashed 1-mi AOI buffer (#FFD700)
+                'line-color': '#FFD700',
                 'line-width': 2.5,
                 'line-opacity': 0.8,
                 'line-dasharray': [5, 5]
@@ -2979,6 +3163,107 @@ export const useSectionLayers = ({
           }
         }
         break;
+
+      case 'distribution-bess':
+      case 'distribution-bess-charging':
+      case 'distribution-bess-discharging': {
+        // Option B: one purple layer for all BESS geometries (lines + soft-fill polygons).
+        const lineColor = BESS_DISTRIBUTION_LINE_COLOR;
+        const sourceId = 'infra-bess-distribution-1mi';
+        if (electricalData?.bess_distribution_1mi) {
+          const allFeatures = allBessDistributionFeatures(electricalData.bess_distribution_1mi);
+          const bessDisplayFeatures = isJoinedBessLineSet(allFeatures)
+            ? allFeatures
+            : limitBessFeaturesForDisplay(allFeatures).displayFeatures;
+          const filteredFc: GeoJSON.FeatureCollection = {
+            type: 'FeatureCollection',
+            features: bessDisplayFeatures,
+          };
+          for (const layerSuffix of ['-line', '-fill', '-outline'] as const) {
+            const layerId = `${sourceId}${layerSuffix}`;
+            if (mapInstance.getLayer(layerId)) mapInstance.removeLayer(layerId);
+          }
+          // Also remove legacy per-category layers if present
+          for (const legacy of ['charging', 'discharging'] as const) {
+            for (const layerSuffix of ['-line', '-fill'] as const) {
+              const layerId = `infra-bess-distribution-1mi-${legacy}${layerSuffix}`;
+              if (mapInstance.getLayer(layerId)) mapInstance.removeLayer(layerId);
+            }
+            if (mapInstance.getSource(`infra-bess-distribution-1mi-${legacy}`)) {
+              mapInstance.removeSource(`infra-bess-distribution-1mi-${legacy}`);
+            }
+          }
+          if (mapInstance.getSource(sourceId)) mapInstance.removeSource(sourceId);
+          mapInstance.addSource(sourceId, {
+            type: 'geojson',
+            data: filteredFc,
+          });
+          mapInstance.addLayer({
+            id: `${sourceId}-line`,
+            type: 'line',
+            source: sourceId,
+            filter: ['in', ['geometry-type'], ['literal', ['LineString', 'MultiLineString']]],
+            paint: {
+              'line-color': lineColor,
+              'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2, 12, 3, 16, 4],
+              'line-opacity': 1,
+            },
+          });
+          mapInstance.addLayer({
+            id: `${sourceId}-fill`,
+            type: 'fill',
+            source: sourceId,
+            filter: ['in', ['geometry-type'], ['literal', ['Polygon', 'MultiPolygon']]],
+            paint: {
+              'fill-color': lineColor,
+              'fill-opacity': BESS_DISTRIBUTION_FILL_OPACITY,
+            },
+          });
+          mapInstance.addLayer({
+            id: `${sourceId}-outline`,
+            type: 'line',
+            source: sourceId,
+            filter: ['in', ['geometry-type'], ['literal', ['Polygon', 'MultiPolygon']]],
+            paint: {
+              'line-color': lineColor,
+              'line-width': 0.8,
+              'line-opacity': 0.45,
+            },
+          });
+          // One hover for all BESS layers: Charging + Discharging + Other at the pointer.
+          hoverCleanupsRef.current.push(attachBessHoverTooltip(mapInstance));
+          if (aoiFeatures && aoiFeatures.length > 0) {
+            const circleSourceId = 'bess-distribution-circle-1mi';
+            const circleLayerId = `${circleSourceId}-line`;
+            if (mapInstance.getLayer(circleLayerId)) mapInstance.removeLayer(circleLayerId);
+            for (const legacy of ['charging', 'discharging'] as const) {
+              const legacyCircle = `bess-distribution-circle-1mi-${legacy}-line`;
+              if (mapInstance.getLayer(legacyCircle)) mapInstance.removeLayer(legacyCircle);
+              if (mapInstance.getSource(`bess-distribution-circle-1mi-${legacy}`)) {
+                mapInstance.removeSource(`bess-distribution-circle-1mi-${legacy}`);
+              }
+            }
+            if (mapInstance.getSource(circleSourceId)) mapInstance.removeSource(circleSourceId);
+            mapInstance.addSource(circleSourceId, {
+              type: 'geojson',
+              data: oneMileAoiBufferCollection(aoiFeatures),
+            });
+            mapInstance.addLayer({
+              id: circleLayerId,
+              type: 'line',
+              source: circleSourceId,
+              paint: {
+                // Match screenshot / legend: gold dashed 1-mi AOI buffer (#FFD700)
+                'line-color': '#FFD700',
+                'line-width': 2.5,
+                'line-opacity': 0.8,
+                'line-dasharray': [5, 5],
+              },
+            });
+          }
+        }
+        break;
+      }
 
       case 'transmission':
         // Always use 5-mile radius for transmission lines (both project types)
@@ -3059,7 +3344,8 @@ export const useSectionLayers = ({
               type: 'line',
               source: 'transmission-circle-5mi',
               paint: {
-                'line-color': '#FF0000',
+                // Match screenshot / legend: gold dashed 5-mi buffer (#FFD700)
+                'line-color': '#FFD700',
                 'line-width': 2.5,
                 'line-opacity': 0.8,
                 'line-dasharray': [5, 5]
@@ -3093,12 +3379,13 @@ export const useSectionLayers = ({
               });
 
               // Add buffer layer only
+              // Match screenshot / legend: gold dashed 5-mi buffer (#FFD700)
               mapInstance.addLayer({
                 id: 'substations-buffer',
                 type: 'line',
                 source: 'substations-buffer-source',
                 paint: {
-                  'line-color': '#FF0000',
+                  'line-color': '#FFD700',
                   'line-width': 2.5,
                   'line-opacity': 0.8,
                   'line-dasharray': [5, 5]

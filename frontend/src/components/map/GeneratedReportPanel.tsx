@@ -933,7 +933,10 @@ const GeneratedReportPanel: React.FC<GeneratedReportPanelProps> = ({
       if (savedSelectionsRaw) {
         const savedSelections = JSON.parse(savedSelectionsRaw);
         if (savedSelections && typeof savedSelections === 'object') {
-          setConstraintSelections({ ...DEFAULT_CONSTRAINT_SELECTIONS, ...savedSelections });
+          const restoredSelections = { ...savedSelections };
+          delete restoredSelections.distributionSolar;
+          delete restoredSelections.distributionBess;
+          setConstraintSelections({ ...DEFAULT_CONSTRAINT_SELECTIONS, ...restoredSelections });
         }
       }
       const savedSetbacksRaw = localStorage.getItem(LS_KEYS.setbacks);
@@ -960,7 +963,7 @@ const GeneratedReportPanel: React.FC<GeneratedReportPanelProps> = ({
       console.warn('Failed to load constraint settings from localStorage:', e);
       applyDefaultSetbacks();
     }
-  }, []);
+  }, [applyDefaultSetbacks]);
 
   // Persist selections to localStorage when they change
   React.useEffect(() => {
@@ -1039,6 +1042,7 @@ const GeneratedReportPanel: React.FC<GeneratedReportPanelProps> = ({
     federalWetlandSetback,
     waterBodySetback,
     treeCanopySetback,
+    treeCanopyThreshold,
     buildingSetback,
     roadSetback,
     transmissionSetback,
@@ -1567,8 +1571,8 @@ const GeneratedReportPanel: React.FC<GeneratedReportPanelProps> = ({
         buildingSetback: constraintSelections.buildings ? toFeet(buildingSetback, DEFAULT_SETBACKS.buildings) : 0,
         roadSetback: constraintSelections.roads ? toFeet(roadSetback, DEFAULT_SETBACKS.roads) : 0,
         transmissionSetback: constraintSelections.transmission ? toFeet(transmissionSetback, DEFAULT_SETBACKS.transmission) : 0,
-        treeCanopySetback: constraintSelections.treeCanopy ? toFeet(treeCanopySetback, DEFAULT_SETBACKS.treeCanopy) : 0,
-        treeCanopyThreshold: constraintSelections.treeCanopy ? parseInt(treeCanopyThreshold || '20', 10) : undefined,
+          distributionSolar: false,
+          distributionBess: false,
         project_id: projectId,
       };
 

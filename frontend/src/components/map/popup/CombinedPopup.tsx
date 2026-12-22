@@ -23,9 +23,12 @@ export class CombinedPopup extends mapboxgl.Popup {
   private onActiveTabChange?: (key: string) => void;
   private getFooterForTab?: (key: string) => string | null;
   private isLoading: boolean = false; // when true, show loading text instead of nav
+  /** One delegated click listener on the popup root (survives inner DOM rebuilds). */
+  private rootClickBound = false;
 
   constructor({ map, lngLat, initialTabs, onActiveTabChange, getFooterForTab }: CombinedPopupProps) {
-    super({ closeButton: true, closeOnClick: false, closeOnMove: false, maxWidth: '360px', className: 'custom-popup' });
+    // ~25% narrower than 560px so long URLs wrap to 2–3 lines instead of stretching the box.
+    super({ closeButton: true, closeOnClick: false, closeOnMove: false, maxWidth: '420px', className: 'custom-popup' });
     this.onActiveTabChange = onActiveTabChange;
     this.getFooterForTab = getFooterForTab;
 
@@ -36,7 +39,8 @@ export class CombinedPopup extends mapboxgl.Popup {
     // Render
     this.setLngLat(lngLat).setHTML(this.renderHtml()).addTo(map);
 
-    // Attach handlers after insertion
+    // Bind once on the popup root; retry on next tick if Mapbox has not mounted yet.
+    this.attachTabHandlers();
     setTimeout(() => {
       this.attachTabHandlers();
       // Kick off any async rendering (e.g. signed image URLs) after DOM is present.
@@ -199,33 +203,37 @@ export class CombinedPopup extends mapboxgl.Popup {
     `;
   }
 
+  /**
+   * Bind a single delegated click handler on the Mapbox popup root element.
+   * updateDom() replaces `.popup-container`, so per-button addEventListener used to
+   * stack (constructor setTimeout + upsert/setLoading) and made ▶ fire navigate twice
+   * on the first click (Charging → Discharging → Charging). Delegation avoids that.
+   */
   private attachTabHandlers() {
-    const container = this.getElement();
-    if (!container) return;
+    const root = this.getElement();
+    if (!root || this.rootClickBound) return;
 
-    const prevBtn = container.querySelector<HTMLButtonElement>('.nav-btn.prev');
-    const nextBtn = container.querySelector<HTMLButtonElement>('.nav-btn.next');
-    if (prevBtn) {
-      prevBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.navigate(-1);
-      });
-    }
-    if (nextBtn) {
-      nextBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.navigate(1);
-      });
-    }
+    root.addEventListener('click', (e) => {
+      const target = e.target;
+      if (!(target instanceof Element)) return;
 
-    // Footer button(s) handler(s)
-    const parcelBtn = container.querySelector<HTMLButtonElement>('.add-to-aoi-btn');
-    if (parcelBtn) {
-      parcelBtn.addEventListener('click', (e) => {
+      const navBtn = target.closest<HTMLElement>('.nav-btn[data-nav]');
+      if (navBtn && root.contains(navBtn)) {
         e.stopPropagation();
-        container.dispatchEvent(new CustomEvent('combinedpopup:parcel:add', { bubbles: true }));
-      });
-    }
+        const dir = navBtn.getAttribute('data-nav');
+        if (dir === 'next') this.navigate(1);
+        else if (dir === 'prev') this.navigate(-1);
+        return;
+      }
+
+      const parcelBtn = target.closest<HTMLElement>('.add-to-aoi-btn');
+      if (parcelBtn && root.contains(parcelBtn)) {
+        e.stopPropagation();
+        root.dispatchEvent(new CustomEvent('combinedpopup:parcel:add', { bubbles: true }));
+      }
+    });
+
+    this.rootClickBound = true;
   }
 
   /**

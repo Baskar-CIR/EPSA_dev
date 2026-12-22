@@ -465,6 +465,17 @@ class DistributionLineTableRow(BaseModel):
     class Config:
         extra = "allow"  # Allow additional fields from raw_data to be preserved exactly
 
+
+class BessDistributionLineTableRow(BaseModel):
+    owner_name: Optional[str] = "-"
+    category: Optional[str] = None
+    sub_category: Optional[str] = None
+    distance_from_edge: Optional[float] = 0.0
+
+    class Config:
+        extra = "allow"
+
+
 class TransmissionLineTableRow(BaseModel):
     owner: Optional[str] = "-"
     voltage_kv: Optional[float] = 0.0
@@ -494,11 +505,27 @@ class ElectricalInfrastructureData(BaseModel):
     electricity_price_data: Optional[Dict[str, Any]] = None
     interconnection_queue: Optional[List[Dict[str, Any]]] = None
     distribution_lines: Optional[List[DistributionLineTableRow]] = None
+    bess_distribution_lines: Optional[List[BessDistributionLineTableRow]] = None
     transmission_lines: Optional[List[TransmissionLineTableRow]] = None
     substations: Optional[List[SubstationTableRow]] = None
     analysis_summary: Optional[str] = ""
     total_service_territories: Optional[int] = 0
     total_distribution_lines: Optional[int] = 0
+    total_bess_distribution_lines: Optional[int] = 0
+    # Full-set BESS totals from a bounded report payload; None on older reports (count the rows instead).
+    bess_distribution_joined: Optional[bool] = None
+    bess_distribution_segment_count: Optional[int] = None
+    bess_distribution_line_count: Optional[int] = None
+    bess_distribution_table_line_count: Optional[int] = None
+    bess_distribution_charging_segments: Optional[int] = None
+    bess_distribution_discharging_segments: Optional[int] = None
+    bess_distribution_other_segments: Optional[int] = None
+    bess_distribution_charging_lines: Optional[int] = None
+    bess_distribution_discharging_lines: Optional[int] = None
+    bess_distribution_other_lines: Optional[int] = None
+    bess_distribution_charging_table_lines: Optional[int] = None
+    bess_distribution_discharging_table_lines: Optional[int] = None
+    bess_distribution_other_table_lines: Optional[int] = None
     total_transmission_lines: Optional[int] = 0
     total_substations: Optional[int] = 0
 
@@ -594,6 +621,9 @@ class Section(BaseModel):
     # Additional screenshots for electrical infrastructure subsections
     serviceTerritoriesScreenshot: Optional[str] = None  # Service territories screenshot
     distributionLinesScreenshot: Optional[str] = None  # Distribution lines screenshot
+    bessDistributionLinesScreenshot: Optional[str] = None  # legacy combined BESS distribution screenshot
+    bessDistributionChargingScreenshot: Optional[str] = None
+    bessDistributionDischargingScreenshot: Optional[str] = None
     transmissionLinesScreenshot: Optional[str] = None  # Transmission lines screenshot
     substationsScreenshot: Optional[str] = None  # Substations screenshot
     topographyData: Optional[TopographyData] = None

@@ -4,8 +4,10 @@ Validates the in-memory HTML shell approach (MAP_CAPTURE_SHELL) introduced in
 the report-generation optimisation PR, plus config-preparation helpers.
 """
 
+import asyncio
 import json
 import os
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -18,8 +20,11 @@ from app.services.screenshot_capture_service import (
     SIMPLE_SECTION_KEYS,
     TABBED_SCREENSHOT_KEYS,
     _build_shell_html,
+    _capture_one_with_page,
+    _capture_tabbed_section_with_page,
     _config_for_playwright,
     _resolve_tab_screenshot_key,
+    _should_capture_tab,
     _targets_for_section,
 )
 
@@ -318,9 +323,12 @@ class TestSimpleSectionKeys:
 class TestTabbedScreenshotKeys:
     """Ensure tabbed sections have complete tab registrations."""
 
-    def test_electrical_has_four_tabs(self):
+    def test_electrical_has_five_infra_tabs(self):
         tabs = [t for s, t, _ in TABBED_SCREENSHOT_KEYS if s == "electrical"]
-        assert len(tabs) == 4
+        assert len(tabs) == 5
+        assert "distribution-bess" in tabs
+        assert "distribution-bess-charging" not in tabs
+        assert "distribution-bess-discharging" not in tabs
 
     def test_env_due_diligence_has_eleven_tabs(self):
         tabs = [t for s, t, _ in TABBED_SCREENSHOT_KEYS if s == "environmental_due_diligence"]
@@ -341,3 +349,154 @@ class TestTabbedScreenshotKeys:
     def test_no_duplicate_screenshot_keys(self):
         keys = [k for _, _, k in TABBED_SCREENSHOT_KEYS]
         assert len(keys) == len(set(keys)), f"Duplicate keys: {[k for k in keys if keys.count(k) > 1]}"
+
+
+# ---------------------------------------------------------------------------
+# Distribution maps: only for the project's technologies, BESS only with lines to draw
+# ---------------------------------------------------------------------------
+
+_BESS_LINE = {
+    "type": "Feature",
+    "geometry": {"type": "LineString", "coordinates": [[-98.4, 29.1], [-98.3, 29.2]]},
+    "properties": {"category": "charging"},
+}
+
+
+def _electrical(bess_features=None):
+    return {"electrical": {"data": {
+        "distribution_1mi": {"type": "FeatureCollection", "features": []},
+        "bess_distribution_1mi": {"type": "FeatureCollection", "features": list(bess_features or [])},
+        # Project size class, not technology: must not be read as the project type.
+        "project_type": "small",
+    }}}
+
+
+def _electrical_tabs(results, project_types):
+    return [t[1] for t in _targets_for_section(results, "electrical", project_types)]
+
+
+class TestDistributionTabGate:
+    @pytest.mark.parametrize("types", [["solar"], ["datacenter"], ["datacenter", "solar"]])
+    def test_bess_map_skipped_without_bess_even_with_lines(self, types):
+        assert "distribution-bess" not in _electrical_tabs(_electrical([_BESS_LINE]), types)
+
+    @pytest.mark.parametrize("types", [["bess"], ["solar", "bess"], ["datacenter", "solar", "bess"]])
+    def test_bess_map_skipped_when_no_lines_within_a_mile(self, types):
+        assert "distribution-bess" not in _electrical_tabs(_electrical([]), types)
+
+    @pytest.mark.parametrize("types", [["bess"], ["solar", "bess"], ["datacenter", "bess"]])
+    def test_bess_map_captured_for_bess_project_with_lines(self, types):
+        assert "distribution-bess" in _electrical_tabs(_electrical([_BESS_LINE]), types)
+
+    def test_without_project_types_only_lines_decide(self):
+        assert "distribution-bess" in _electrical_tabs(_electrical([_BESS_LINE]), None)
+        assert "distribution-bess" not in _electrical_tabs(_electrical([]), None)
+
+    def test_bess_map_skipped_when_electrical_has_no_bess_collection(self):
+        assert "distribution-bess" not in _electrical_tabs({"electrical": {"data": {}}}, ["bess"])
+
+    @pytest.mark.parametrize("types,expected", [
+        (["solar"], True),
+        (["solar", "bess"], True),
+        (["datacenter", "solar"], True),
+        (["bess"], False),
+        (["datacenter"], False),
+        (["datacenter", "bess"], False),
+        (None, True),
+    ])
+    def test_solar_distribution_map_follows_solar(self, types, expected):
+        assert ("distribution" in _electrical_tabs(_electrical(), types)) is expected
+
+    @pytest.mark.parametrize("types", [["solar"], ["bess"], ["datacenter"]])
+    def test_other_electrical_maps_unaffected(self, types):
+        tabs = _electrical_tabs(_electrical(), types)
+        assert {"service-territory", "transmission", "substations"} <= set(tabs)
+
+    @pytest.mark.parametrize("types", [None, ["solar"], ["bess"], ["solar", "bess"]])
+    @pytest.mark.parametrize("bess_features", [[], [_BESS_LINE]])
+    def test_queue_and_section_paths_agree(self, types, bess_features):
+        results = _electrical(bess_features)
+        section_data = results["electrical"]
+        for sec_id, tab_id, _ in TABBED_SCREENSHOT_KEYS:
+            if sec_id != "electrical":
+                continue
+            assert _should_capture_tab(sec_id, tab_id, results, None, types) == _should_capture_tab(
+                sec_id, tab_id, results, section_data, types
+            ), tab_id
+
+
+class TestTabbedSectionPathUsesGate:
+    @pytest.mark.asyncio
+    async def test_solar_project_never_builds_bess_map(self):
+        results = _electrical([_BESS_LINE])
+        built = []
+
+        def fake_build(**kwargs):
+            built.append(kwargs["tab_id"])
+            return {"sectionId": kwargs["section_id"]}
+
+        with patch("app.services.screenshot_capture_service.build_map_config", side_effect=fake_build), \
+             patch("app.services.screenshot_capture_service._capture_one_with_page",
+                   AsyncMock(return_value=b"img")) as capture, \
+             patch("app.services.screenshot_capture_service._upload_screenshot_bytes", AsyncMock()):
+            await _capture_tabbed_section_with_page(
+                AsyncMock(), {}, results, "electrical", results["electrical"], "token", "style",
+                "proj", "job", {}, {"captured": 0, "failed": 0}, set(), asyncio.Lock(), ["solar"],
+            )
+        assert "distribution-bess" not in built
+        assert "distribution" in built
+        assert all(call.kwargs["expect_bess_overlay"] is False for call in capture.call_args_list)
+
+    @pytest.mark.asyncio
+    async def test_bess_project_with_lines_waits_for_the_overlay(self):
+        results = _electrical([_BESS_LINE])
+        with patch("app.services.screenshot_capture_service.build_map_config",
+                   side_effect=lambda **kw: {"sectionId": kw["section_id"]}), \
+             patch("app.services.screenshot_capture_service._capture_one_with_page",
+                   AsyncMock(return_value=b"img")) as capture, \
+             patch("app.services.screenshot_capture_service._upload_screenshot_bytes", AsyncMock()):
+            await _capture_tabbed_section_with_page(
+                AsyncMock(), {}, results, "electrical", results["electrical"], "token", "style",
+                "proj", "job", {}, {"captured": 0, "failed": 0}, set(), asyncio.Lock(), ["bess"],
+            )
+        waits = {call.args[2]: call.kwargs["expect_bess_overlay"] for call in capture.call_args_list}
+        assert waits["[distribution-bess]"] is True
+        assert "[distribution]" not in waits
+        assert waits["[transmission]"] is False
+
+
+class TestBessOverlayWait:
+    @pytest.mark.asyncio
+    async def test_no_wait_and_no_recapture_without_bess_lines(self):
+        with patch("app.services.screenshot_capture_service._apply_config_on_page", AsyncMock()) as apply, \
+             patch("app.services.screenshot_capture_service._wait_for_bess_overlay",
+                   AsyncMock(return_value=False)) as wait, \
+             patch("app.services.screenshot_capture_service._screenshot_page", AsyncMock(return_value=b"img")):
+            img = await _capture_one_with_page(AsyncMock(), {"sectionId": "electrical"}, "[distribution-bess]")
+        assert img == b"img"
+        wait.assert_not_called()
+        assert apply.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_painted_overlay_is_captured_without_recapture(self):
+        with patch("app.services.screenshot_capture_service._apply_config_on_page", AsyncMock()) as apply, \
+             patch("app.services.screenshot_capture_service._wait_for_bess_overlay",
+                   AsyncMock(return_value=True)) as wait, \
+             patch("app.services.screenshot_capture_service._screenshot_page", AsyncMock(return_value=b"img")):
+            await _capture_one_with_page(
+                AsyncMock(), {"sectionId": "electrical"}, "[distribution-bess]", expect_bess_overlay=True
+            )
+        assert wait.await_count == 1
+        assert apply.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_slow_overlay_is_recaptured_once(self):
+        with patch("app.services.screenshot_capture_service._apply_config_on_page", AsyncMock()) as apply, \
+             patch("app.services.screenshot_capture_service._wait_for_bess_overlay",
+                   AsyncMock(return_value=False)) as wait, \
+             patch("app.services.screenshot_capture_service._screenshot_page", AsyncMock(return_value=b"img")):
+            await _capture_one_with_page(
+                AsyncMock(), {"sectionId": "electrical"}, "[distribution-bess]", expect_bess_overlay=True
+            )
+        assert wait.await_count == 2
+        assert apply.await_count == 2

@@ -39,6 +39,7 @@ const hasGeoJSONData = (sectionData: SectionData): boolean => {
   if (data.constraint_features?.features) return true;
   if (data.service_territories?.features) return true;
   if (data.distribution_1mi?.features) return true;
+  if (data.bess_distribution_1mi?.features) return true;
   if (data.transmission_5mi?.features) return true;
   if (data.substations_5mi?.features) return true;
   if (data.powerplants?.features) return true;
@@ -217,6 +218,23 @@ const extractGeoJSONFeatures = (sectionData: SectionData, sectionId: string): an
                fillColor: territoryColor,
                strokeWidth: 2,
                fillOpacity: 0.3
+             }
+           };
+         }));
+       }
+             if (data.bess_distribution_1mi?.features) {
+         features.push(...data.bess_distribution_1mi.features.map((f: any) => {
+           const category = String(f.properties?.category || '').toLowerCase();
+           const bessColor = '#7C3AED';
+           return {
+             ...f,
+             properties: {
+               ...f.properties,
+               constraintType: 'BESS Distribution Line',
+               strokeColor: bessColor,
+               fillColor: bessColor,
+               strokeWidth: 3,
+               fillOpacity: 0.5
              }
            };
          }));

@@ -16,6 +16,8 @@ from app.api.v1.endpoints.pdf.pdf_models import (
 )
 from app.services.archaeological_site_analysis import display_source_name
 from app.services.environmental_report_data import build_env_subsection_environmental_data
+from app.services.electrical_distribution_payload import bess_bucket_totals, collection_total
+from app.services.project_types import has_project_type, project_types
 
 logger = logging.getLogger(__name__)
 
@@ -388,13 +390,61 @@ def _normalize_permitting_payload(data: Any) -> Optional[Dict[str, Any]]:
     return out
 
 
-def _normalize_electrical_payload(data: Any) -> Optional[Dict[str, Any]]:
+def _geojson_feature_count(src: dict, key: str) -> int:
+    val = src.get(key) if isinstance(src, dict) else None
+    # Bounded collections store how many lines were found; len(features) is only the shown subset.
+    stored_total = collection_total(val)
+    if stored_total is not None:
+        return stored_total
+    if isinstance(val, dict) and isinstance(val.get("features"), list):
+        return len(val["features"])
+    return 0
+
+
+def _bess_report_totals(src: dict) -> Dict[str, Any]:
+    """Full-set BESS totals for the PDF summary and category headings; empty for older reports."""
+    collection = src.get("bess_distribution_1mi") if isinstance(src, dict) else None
+    buckets = bess_bucket_totals(collection)
+    if buckets is None:
+        return {}
+    segments, lines = buckets
+    out: Dict[str, Any] = {
+        "bess_distribution_joined": bool(collection.get("joined")),
+        "bess_distribution_segment_count": collection.get("segment_count"),
+        "bess_distribution_line_count": collection.get("line_count"),
+        "bess_distribution_table_line_count": collection.get("table_line_count"),
+    }
+    for bucket in ("charging", "discharging", "other"):
+        out[f"bess_distribution_{bucket}_segments"] = segments[bucket]
+        out[f"bess_distribution_{bucket}_lines"] = lines[bucket]
+        out[f"bess_distribution_{bucket}_table_lines"] = collection.get(f"{bucket}_table_lines")
+    return out
+
+
+def _normalize_electrical_payload(
+    data: Any,
+    project_type_list: Optional[List[str]] = None,
+) -> Optional[Dict[str, Any]]:
     """Normalize electrical payload from map-view format to PDF model format."""
     if not isinstance(data, dict):
         return None
     src = data.get("electricalInfrastructureData") if isinstance(data.get("electricalInfrastructureData"), dict) else data
     service_territories = _extract_props_list(src, "service_territories")
     distribution_lines = _extract_props_list(src, "distribution_1mi", "distribution_2mi", "distribution_5mi")
+    if not distribution_lines and isinstance(src.get("distribution_lines"), list):
+        distribution_lines = [r for r in src.get("distribution_lines") if isinstance(r, dict)]
+    bess_distribution_lines = _extract_props_list(src, "bess_distribution_1mi")
+    if not bess_distribution_lines and isinstance(src.get("bess_distribution_lines"), list):
+        bess_distribution_lines = [r for r in src.get("bess_distribution_lines") if isinstance(r, dict)]
+
+    # Gate solar / BESS distribution by project technologies (mirrors web report tabs).
+    types = list(project_type_list or [])
+    if types:
+        if not has_project_type(types, "solar"):
+            distribution_lines = []
+        if not has_project_type(types, "bess"):
+            bess_distribution_lines = []
+
     transmission_lines = _extract_props_list(src, "transmission_2mi", "transmission_5mi", "transmission_10mi")
     substations = _extract_props_list(src, "substations_5mi")
     qraw = src.get("interconnection_queue") if isinstance(src.get("interconnection_queue"), list) else []
@@ -421,20 +471,47 @@ def _normalize_electrical_payload(data: Any) -> Optional[Dict[str, Any]]:
         if "feeder_id" in row and row.get("feeder_id") is not None:
             row["feeder_id"] = _to_str(row.get("feeder_id"))
 
+    try:
+        from app.api.v1.endpoints.pdf.bess_mandatory_fields import filter_bess_properties_for_report
+    except ImportError:
+        filter_bess_properties_for_report = None  # type: ignore[assignment,misc]
+
+    filtered_bess_lines: List[Dict[str, Any]] = []
+    for row in bess_distribution_lines:
+        if not isinstance(row, dict):
+            continue
+        if row.get("feeder_id") is not None:
+            row["feeder_id"] = _to_str(row.get("feeder_id"))
+        if filter_bess_properties_for_report is not None:
+            row = filter_bess_properties_for_report(row)
+        filtered_bess_lines.append(row)
+    bess_distribution_lines = filtered_bess_lines
+
     return {
         "county": county,
         "state": state,
         "service_territories": service_territories or None,
         "electricity_price_data": electricity_price_data,
         "distribution_lines": distribution_lines or None,
+        "bess_distribution_lines": bess_distribution_lines or None,
         "transmission_lines": transmission_lines or None,
         "substations": substations or None,
         "interconnection_queue": queue or None,
         "analysis_summary": _to_str(src.get("analysis_summary") or ""),
         "total_service_territories": len(service_territories),
-        "total_distribution_lines": len(distribution_lines),
+        "total_distribution_lines": (
+            (_geojson_feature_count(src, "distribution_1mi") or len(distribution_lines))
+            if (not types or has_project_type(types, "solar"))
+            else 0
+        ),
+        "total_bess_distribution_lines": (
+            (_geojson_feature_count(src, "bess_distribution_1mi") or len(bess_distribution_lines))
+            if (not types or has_project_type(types, "bess"))
+            else 0
+        ),
         "total_transmission_lines": len(transmission_lines),
         "total_substations": len(substations),
+        **(_bess_report_totals(src) if (not types or has_project_type(types, "bess")) else {}),
     }
 
 
@@ -1464,7 +1541,13 @@ def build_report_request(
         elif section_name == "constraint-map-analysis" and isinstance(data, dict):
             section_dict["constraintMapData"] = _normalize_constraint_map_payload(data)
         elif section_name == "electrical-infrastructure" and data is not None:
-            normalized_electrical = _normalize_electrical_payload(data)
+            hybrid_types = project_types(
+                project_type,
+                report_json.get("project_components") if isinstance(report_json, dict) else None,
+            )
+            includes_solar = has_project_type(hybrid_types, "solar")
+            includes_bess = has_project_type(hybrid_types, "bess")
+            normalized_electrical = _normalize_electrical_payload(data, hybrid_types)
             if normalized_electrical:
                 section_dict["electricalInfrastructureData"] = normalized_electrical
                 section_dict["serviceTerritoriesScreenshot"] = _pick_screenshot(
@@ -1476,11 +1559,49 @@ def build_report_request(
                 )
                 if isinstance(data, dict) and isinstance(data.get("serviceTerritoriesScreenshot"), str):
                     section_dict["serviceTerritoriesScreenshot"] = _resolve_screenshot_to_base64(data.get("serviceTerritoriesScreenshot"))
-                section_dict["distributionLinesScreenshot"] = _pick_screenshot(
-                    screenshots, "distribution", "electrical-distribution"
-                )
-                if isinstance(data, dict) and isinstance(data.get("distributionLinesScreenshot"), str):
-                    section_dict["distributionLinesScreenshot"] = _resolve_screenshot_to_base64(data.get("distributionLinesScreenshot"))
+                if includes_solar:
+                    section_dict["distributionLinesScreenshot"] = _pick_screenshot(
+                        screenshots, "distribution", "electrical-distribution"
+                    )
+                    if isinstance(data, dict) and isinstance(data.get("distributionLinesScreenshot"), str):
+                        section_dict["distributionLinesScreenshot"] = _resolve_screenshot_to_base64(data.get("distributionLinesScreenshot"))
+                if includes_bess:
+                    section_dict["bessDistributionLinesScreenshot"] = _pick_screenshot(
+                        screenshots,
+                        "distribution-bess",
+                        "electrical-distribution-bess",
+                        "distribution-bess-charging",
+                        "distribution-bess-discharging",
+                        "electrical-distribution-bess-charging",
+                        "electrical-distribution-bess-discharging",
+                    )
+                    # Legacy dual screenshot fields: prefer the unified BESS capture.
+                    section_dict["bessDistributionChargingScreenshot"] = _pick_screenshot(
+                        screenshots,
+                        "distribution-bess",
+                        "electrical-distribution-bess",
+                        "distribution-bess-charging",
+                        "electrical-distribution-bess-charging",
+                    )
+                    section_dict["bessDistributionDischargingScreenshot"] = _pick_screenshot(
+                        screenshots,
+                        "distribution-bess",
+                        "electrical-distribution-bess",
+                        "distribution-bess-discharging",
+                        "electrical-distribution-bess-discharging",
+                    )
+                    if isinstance(data, dict) and isinstance(data.get("bessDistributionChargingScreenshot"), str):
+                        section_dict["bessDistributionChargingScreenshot"] = _resolve_screenshot_to_base64(
+                            data.get("bessDistributionChargingScreenshot")
+                        )
+                    if isinstance(data, dict) and isinstance(data.get("bessDistributionDischargingScreenshot"), str):
+                        section_dict["bessDistributionDischargingScreenshot"] = _resolve_screenshot_to_base64(
+                            data.get("bessDistributionDischargingScreenshot")
+                        )
+                    if isinstance(data, dict) and isinstance(data.get("bessDistributionLinesScreenshot"), str):
+                        section_dict["bessDistributionLinesScreenshot"] = _resolve_screenshot_to_base64(
+                            data.get("bessDistributionLinesScreenshot")
+                        )
                 section_dict["transmissionLinesScreenshot"] = _pick_screenshot(
                     screenshots, "transmission", "electrical-transmission"
                 )

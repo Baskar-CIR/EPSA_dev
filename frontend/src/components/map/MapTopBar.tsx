@@ -1165,8 +1165,8 @@ const MapTopBar = forwardRef<MapTopBarRef, MapTopBarProps>(({ project, map, onPr
 
   if (isLoading) {
     return (
-      <div className="w-full h-12 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b flex items-center px-4">
-        <div className="animate-pulse h-4 w-48 bg-muted rounded"></div>
+      <div className="w-full h-12 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b flex items-center px-2 sm:px-4">
+        <div className="animate-pulse h-4 w-48 max-w-full bg-muted rounded"></div>
       </div>
     );
   }
@@ -1177,36 +1177,42 @@ const MapTopBar = forwardRef<MapTopBarRef, MapTopBarProps>(({ project, map, onPr
 
   return (
     <>
-      <div className="w-full h-12 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b flex items-center justify-between px-4">
-        <div className="flex items-center gap-6">
+      <div className="w-full min-h-12 sm:h-12 min-w-0 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b flex flex-wrap sm:flex-nowrap items-center content-center gap-1.5 sm:gap-2 lg:gap-3 px-2 sm:px-3 lg:px-4 py-1 sm:py-0">
           {/* EPSA Logo */}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
           <img
             src={isDarkMode() ? "/img/epsa_icon_white.png" : "/img/epsa_icon_dark.png"}
             alt="EPSA Logo"
-            className="w-auto h-15 p-2"
+            className="h-10 w-auto shrink-0"
           />
-          <div className="flex items-center gap-2 relative">
-            <span className="text-2xl leading-none">EPSA</span>
-          </div>
+            <span className="text-xl lg:text-2xl leading-none hidden lg:inline">EPSA</span>
             <Button
               variant="ghost"
               size="sm"
-              className="gap-2"
+              className="gap-2 px-2 lg:px-3"
+              title="Dashboard"
+              aria-label="Dashboard"
               onClick={handleDashboardClick}
             >
               <LayoutDashboard className="h-4 w-4" />
-              Dashboard
+              <span className="hidden lg:inline">Dashboard</span>
             </Button>
           </div>
 
-          {/* Search Section */}
-          <div className="flex items-center gap-2">
+          {/* Search Section — width tracks the viewport, then shrinks if the bar is still tight */}
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-8">
-                  {searchMode === 'address' ? 'Address' : searchMode === 'coordinates' ? 'Coordinates' : 'Parcel'}
-                  <ChevronDown className="ml-1 h-4 w-4" />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 shrink-0 px-1.5 sm:px-2.5"
+                  aria-label={searchMode === 'address' ? 'Address search' : searchMode === 'coordinates' ? 'Coordinate search' : 'Parcel search'}
+                >
+                  <span className="hidden sm:inline">
+                    {searchMode === 'address' ? 'Address' : searchMode === 'coordinates' ? 'Coordinates' : 'Parcel'}
+                  </span>
+                  <ChevronDown className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent>
@@ -1223,7 +1229,7 @@ const MapTopBar = forwardRef<MapTopBarRef, MapTopBarProps>(({ project, map, onPr
             </DropdownMenu>
 
             {searchMode === 'address' ? (
-              <div className="relative w-80" ref={searchContainerRef}>
+              <div className="relative w-[clamp(7rem,18vw,20rem)] shrink-0" ref={searchContainerRef}>
                 <Input
                   type="text"
                   placeholder="Search location..."
@@ -1257,7 +1263,7 @@ const MapTopBar = forwardRef<MapTopBarRef, MapTopBarProps>(({ project, map, onPr
                       setSelectedSearchIndex(0);
                     }
                   }}
-                  className="pl-8"
+                  className="pl-8 w-full"
                 />
                 <Search className="absolute left-2 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 {(isSearching || searchResults.length > 0) && searchQuery.trim() && (
@@ -1288,21 +1294,21 @@ const MapTopBar = forwardRef<MapTopBarRef, MapTopBarProps>(({ project, map, onPr
                 )}
               </div>
             ) : searchMode === 'coordinates' ? (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0 w-[clamp(8rem,22vw,24rem)] max-w-full shrink">
                 <Input
                   type="text"
                   placeholder="Latitude, Longitude"
                   value={coordinateText}
                   onChange={(e) => setCoordinateText(e.target.value)}
-                  className="w-64"
+                  className="min-w-0 flex-1"
                   onKeyDown={(e) => { if (e.key === 'Enter') handleCoordinateSearch(); }}
                 />
-                <Button size="sm" onClick={handleCoordinateSearch}>
+                <Button size="sm" className="shrink-0" onClick={handleCoordinateSearch}>
                   Search
                 </Button>
               </div>
             ) : (
-              <div className="flex items-center gap-2 relative">
+              <div className="flex items-center gap-1.5 sm:gap-2 relative min-w-0 w-[clamp(12rem,34vw,36rem)] max-w-full shrink">
                 {/* State Selection */}
                 <Popover open={open} onOpenChange={setOpen}>
                   <PopoverTrigger asChild>
@@ -1311,10 +1317,12 @@ const MapTopBar = forwardRef<MapTopBarRef, MapTopBarProps>(({ project, map, onPr
                       variant="outline"
                       role="combobox"
                       aria-expanded={open}
-                      className="w-[200px] justify-between bg-background/70 backdrop-blur-sm supports-[backdrop-filter]:bg-background/40 border-white/10"
+                      className="w-[7.5rem] sm:w-[10rem] lg:w-[200px] max-w-[42%] justify-between bg-background/70 backdrop-blur-sm supports-[backdrop-filter]:bg-background/40 border-white/10 min-w-0 shrink px-2"
                     >
-                      {selectedState ? selectedState.label : "Select state..."}
-                      <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                      <span className="truncate">
+                        {selectedState ? selectedState.label : "Select state..."}
+                      </span>
+                      <ChevronDown className="ml-1 h-4 w-4 shrink-0 opacity-50" />
                     </Button>
                   </PopoverTrigger>
                   <PopoverContent className="w-[200px] p-0 bg-background/95 backdrop-blur-sm supports-[backdrop-filter]:bg-background/80 border-white/20">
@@ -1353,11 +1361,12 @@ const MapTopBar = forwardRef<MapTopBarRef, MapTopBarProps>(({ project, map, onPr
                   placeholder="Enter parcel ID..."
                   value={parcelQuery}
                   onChange={(e) => setParcelQuery(e.target.value)}
-                  className="w-48 bg-background/70 backdrop-blur-sm supports-[backdrop-filter]:bg-background/40 border-white/10"
+                  className="min-w-0 flex-1 max-w-48 bg-background/70 backdrop-blur-sm supports-[backdrop-filter]:bg-background/40 border-white/10"
                   disabled={!selectedState}
                 />
                 <Button 
-                  size="sm" 
+                  size="sm"
+                  className="shrink-0 px-2 sm:px-3"
                   onClick={searchParcel}
                   disabled={!selectedState || !parcelQuery || isLoadingParcels}
                 >
@@ -1365,7 +1374,7 @@ const MapTopBar = forwardRef<MapTopBarRef, MapTopBarProps>(({ project, map, onPr
                 </Button>
 
                 {parcelResults.length > 0 && (
-                  <div className="absolute top-full left-0 mt-1 bg-background/95 backdrop-blur-md border rounded-md shadow-lg max-h-[400px] overflow-y-auto z-50 w-[500px]">
+                  <div className="absolute top-full left-0 mt-1 bg-background/95 backdrop-blur-md border rounded-md shadow-lg max-h-[400px] overflow-y-auto z-50 w-[min(500px,calc(100vw-2rem))]">
                     <div className="sticky top-0 bg-muted/50 backdrop-blur-sm p-2 border-b">
                       <div className="text-sm font-medium">
                         Found {parcelResults.length} parcels
@@ -1424,14 +1433,16 @@ const MapTopBar = forwardRef<MapTopBarRef, MapTopBarProps>(({ project, map, onPr
           {project && (
             <>
               {/* Project Details */}
-              <div className="h-8 border-l mx-2" />
-              <div className="flex items-center gap-2">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-semibold">{project.projectName}</h2>
+              <div className="h-8 border-l hidden md:block shrink-0" />
+              <div className="hidden md:flex items-center gap-1.5 min-w-[5.5rem] max-w-[7.5rem] lg:max-w-[11rem] xl:max-w-[18rem] shrink">
+                <div className="flex items-center gap-0.5 min-w-[4.5rem] flex-1">
+                  <h2 className="text-sm font-semibold truncate min-w-0" title={project.projectName}>{project.projectName}</h2>
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-6 w-6 p-0"
+                    className="h-6 w-6 p-0 shrink-0"
+                    title="Edit project"
+                    aria-label="Edit project"
                     onClick={() => {
                       setEditDialogIntent('general');
                       setShowEditDialog(true);
@@ -1440,22 +1451,21 @@ const MapTopBar = forwardRef<MapTopBarRef, MapTopBarProps>(({ project, map, onPr
                     <Pencil className="h-3 w-3" />
                   </Button>
                 </div>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-muted-foreground whitespace-nowrap hidden min-[1440px]:block shrink-0">
                   {projectTypeLabel(project)} Project
                 </p>
               </div>
             </>
           )}
-        </div>
         
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0 ml-auto">
           {project &&(
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline">
-                  <FileText className="h-4 w-4 mr-2" />
-                  Report
-                  <ChevronDown className="h-4 w-4 ml-2" />
+                <Button variant="outline" size="sm" className="px-2 xl:px-3" title="Report" aria-label="Report">
+                  <FileText className="h-4 w-4" />
+                  <span className="hidden xl:inline">Report</span>
+                  <ChevronDown className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -1485,10 +1495,10 @@ const MapTopBar = forwardRef<MapTopBarRef, MapTopBarProps>(({ project, map, onPr
           {project && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" disabled={isExportingScreenshots}>
-                  <Download className="h-4 w-4 mr-2" />
-                  Export
-                  <ChevronDown className="h-4 w-4 ml-2" />
+                <Button variant="outline" size="sm" className="px-2 xl:px-3" title="Export" aria-label="Export" disabled={isExportingScreenshots}>
+                  <Download className="h-4 w-4" />
+                  <span className="hidden xl:inline">Export</span>
+                  <ChevronDown className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -1520,24 +1530,36 @@ const MapTopBar = forwardRef<MapTopBarRef, MapTopBarProps>(({ project, map, onPr
           {project && (
             <Button
               variant="outline"
+              size="sm"
+              className="px-2 xl:px-3"
+              title="Share"
+              aria-label="Share"
               onClick={() => setShareDialogOpen(true)}
             >
-              <Share2 className="h-4 w-4 mr-2" />
-              Share
+              <Share2 className="h-4 w-4" />
+              <span className="hidden xl:inline">Share</span>
             </Button>
           )}
           
-          <Button variant="outline" onClick={() => navigate('/sentiment-map')}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="px-2 2xl:px-3"
+            title="County Sentiment"
+            aria-label="County Sentiment"
+            onClick={() => navigate('/sentiment-map')}
+          >
             <Map className="h-4 w-4" />
-            County Sentiment
+            <span className="hidden xl:inline 2xl:hidden">Sentiment</span>
+            <span className="hidden 2xl:inline">County Sentiment</span>
           </Button>
 
           {/* Help & Tour Dropdown */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline">
+              <Button variant="outline" size="sm" className="px-2 xl:px-3" title="Help" aria-label="Help">
                 <Info className="h-4 w-4" />
-                Help
+                <span className="hidden xl:inline">Help</span>
                 <ChevronDown className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>

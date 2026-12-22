@@ -1,10 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { ShimmerEffect } from '../components/shimmer';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Legend } from '../components/Legend';
 import { useReportStore } from '../../../stores/reportStore';
 import { useTabContext } from '../contexts/TabContext';
 import { ElectricalInfrastructureApiData } from '../types/reportSectionTypes';
+import { hasProjectType, type ProjectType } from '@/constants/projectTypes';
+import { distributionTotalCount } from '../utils/electricalDistributionDisplayLimit';
 
 
 // Define types for the feature properties
@@ -60,7 +62,15 @@ interface Feature<T> {
   properties: T | null;
 }
 
-export const ElectricalInfrastructure: React.FC = () => {
+interface ElectricalInfrastructureLegacyProps {
+  projectType?: string;
+  projectComponents?: string[];
+}
+
+export const ElectricalInfrastructure: React.FC<ElectricalInfrastructureLegacyProps> = ({
+  projectType,
+  projectComponents,
+}) => {
   const sections = useReportStore((state) => state.reportData.sections);
   const screenshots = useReportStore((state) => state.reportData.screenshots) as Record<string, string>;
   
@@ -68,6 +78,16 @@ export const ElectricalInfrastructure: React.FC = () => {
   const sectionData = sections['electrical'];
   const electricalInfraData = sectionData?.data as ElectricalInfrastructureApiData;
   console.log('electricalInfraData', electricalInfraData);
+
+  const typeFields = useMemo(
+    () => ({
+      projectType: projectType as ProjectType | undefined,
+      projectComponents: projectComponents as ProjectType[] | undefined,
+    }),
+    [projectType, projectComponents],
+  );
+  // Legacy UI has no BESS distribution tab; still hide solar distribution for BESS-only / DC+BESS.
+  const includesSolar = hasProjectType(typeFields, 'solar');
 
   const [selectedInfraTab, setSelectedInfraTab] = useState<string>('service-territory');
   const { setCurrentTab } = useTabContext();
@@ -82,6 +102,13 @@ export const ElectricalInfrastructure: React.FC = () => {
   useEffect(() => {
     setCurrentTab('service-territory');
   }, [setCurrentTab]);
+
+  useEffect(() => {
+    if (!includesSolar && selectedInfraTab === 'distribution') {
+      setSelectedInfraTab('service-territory');
+      setCurrentTab('service-territory');
+    }
+  }, [includesSolar, selectedInfraTab, setCurrentTab]);
 
   // Debug: Log distribution line data structure
   useEffect(() => {
@@ -113,7 +140,9 @@ export const ElectricalInfrastructure: React.FC = () => {
         className="space-y-4"
       >
         <div className="bg-muted p-2 rounded-lg">
-  <TabsList className="grid w-full grid-cols-6 items-stretch gap-1">
+  <TabsList
+    className={`grid w-full items-stretch gap-1 ${includesSolar ? 'grid-cols-6' : 'grid-cols-5'}`}
+  >
     <TabsTrigger
       value="service-territory"
       className="!grid !h-full !p-0 place-items-center px-2 py-2 text-center text-xs transform -translate-y-1 leading-tight"
@@ -135,12 +164,14 @@ export const ElectricalInfrastructure: React.FC = () => {
       {"Interconnection\nQueue"}
     </TabsTrigger>
 
-    <TabsTrigger
-      value="distribution"
-      className="!grid !h-full !p-0 place-items-center px-2 py-2 text-center text-xs transform -translate-y-1 whitespace-pre-line leading-tight"
-    >
-      {"Distribution\nLines"}
-    </TabsTrigger>
+    {includesSolar && (
+      <TabsTrigger
+        value="distribution"
+        className="!grid !h-full !p-0 place-items-center px-2 py-2 text-center text-xs transform -translate-y-1 whitespace-pre-line leading-tight"
+      >
+        {"Distribution\nLines"}
+      </TabsTrigger>
+    )}
 
     <TabsTrigger
       value="transmission"
@@ -502,6 +533,7 @@ export const ElectricalInfrastructure: React.FC = () => {
           )}
         </TabsContent>
         
+        {includesSolar && (
         <TabsContent value="distribution">
           <div className="space-y-4">
             {electricalInfraData.capacity_mw_ac != null &&
@@ -544,7 +576,19 @@ export const ElectricalInfrastructure: React.FC = () => {
             {/* 1) Static summary placeholder */}
             <div className="bg-muted p-4 rounded-lg">
               <p className="text-sm leading-relaxed text-foreground">
-                  This section analyzes the medium-voltage distribution network within a 1-mile radius of the project site. It identifies available distribution circuits, their voltage classes, and hosting capacity data to determine interconnection viability for small projects (&lt; 10 MW AC). The analysis highlights the nearest distribution infrastructure and any capacity constraints that may require upgrades.
+                {(() => {
+                  const distCount = distributionTotalCount(electricalInfraData.distribution_1mi);
+                  return (
+                    <>
+                      This section analyzes the medium-voltage distribution network within a 1-mile radius of the project site. It identifies available distribution circuits, their voltage classes, and hosting capacity data to determine interconnection viability for small projects (&lt; 10 MW AC). The analysis highlights the nearest distribution infrastructure and any capacity constraints that may require upgrades.{' '}
+                      {distCount > 0 ? (
+                        <>Analysis identified <strong>{distCount}</strong> distribution line{distCount !== 1 ? 's' : ''} within 1 mile.</>
+                      ) : (
+                        <>Analysis identified <strong>no</strong> distribution lines within 1 mile.</>
+                      )}
+                    </>
+                  );
+                })()}
               </p>
             </div>
 
@@ -604,38 +648,15 @@ export const ElectricalInfrastructure: React.FC = () => {
                         .join(' ');
                     };
 
-                    // Process features and deduplicate
                     const processedFeatures = (electricalInfraData.distribution_1mi?.features || [])
                       .filter((f: Feature<DistributionLineProperties>) => f.properties != null)
-                      // Deduplicate by feeder_id, keeping the closest one to the project
-                      .reduce((unique: Feature<DistributionLineProperties>[], current: Feature<DistributionLineProperties>) => {
-                        const p = current.properties as DistributionLineProperties | null;
-                        if (!p) return unique;
-                        // Use feeder_id when present; fall back to id. Do not drop rows when distance is 0.
-                        const feederKey = p.feeder_id ?? p.id;
-                        const distance = typeof p.distance_from_edge === 'number' ? p.distance_from_edge : Number.POSITIVE_INFINITY;
-                        // If we still don't have a key, just include the row
-                        if (feederKey == null) { unique.push(current); return unique; }
-
-                        const existingIndex = unique.findIndex(f => {
-                          const fp = f.properties as DistributionLineProperties | null;
-                          if (!fp) return false;
-                          const key = fp.feeder_id ?? fp.id;
-                          return key === feederKey;
-                        });
-                        if (existingIndex === -1) {
-                          unique.push(current);
-                        } else {
-                          const existingDistance = (() => {
-                            const ep = unique[existingIndex].properties as DistributionLineProperties | null;
-                            return ep && typeof ep.distance_from_edge === 'number' ? ep.distance_from_edge : Number.POSITIVE_INFINITY;
-                          })();
-                          if (distance < existingDistance) {
-                            unique[existingIndex] = current;
-                          }
-                        }
-                        return unique;
-                      }, []);
+                      .sort((a, b) => {
+                        const pa = a.properties as DistributionLineProperties;
+                        const pb = b.properties as DistributionLineProperties;
+                        const da = typeof pa.distance_from_edge === 'number' ? pa.distance_from_edge : Number.POSITIVE_INFINITY;
+                        const db = typeof pb.distance_from_edge === 'number' ? pb.distance_from_edge : Number.POSITIVE_INFINITY;
+                        return da - db;
+                      });
 
                     // Collect all property keys that have at least one non-empty value across all features
                     const allPropertyKeys = new Set<string>();
@@ -721,47 +742,12 @@ export const ElectricalInfrastructure: React.FC = () => {
                       </table>
                     );
                   })()}
-                  {(() => {
-                    const processedFeatures = (electricalInfraData.distribution_1mi?.features || [])
-                      .filter((f: Feature<DistributionLineProperties>) => f.properties != null)
-                      .reduce((unique: Feature<DistributionLineProperties>[], current: Feature<DistributionLineProperties>) => {
-                        const p = current.properties as DistributionLineProperties | null;
-                        if (!p) return unique;
-                        const feederKey = p.feeder_id ?? p.id;
-                        const distance = typeof p.distance_from_edge === 'number' ? p.distance_from_edge : Number.POSITIVE_INFINITY;
-                        if (feederKey == null) { unique.push(current); return unique; }
-
-                        const existingIndex = unique.findIndex(f => {
-                          const fp = f.properties as DistributionLineProperties | null;
-                          if (!fp) return false;
-                          const key = fp.feeder_id ?? fp.id;
-                          return key === feederKey;
-                        });
-                        if (existingIndex === -1) {
-                          unique.push(current);
-                        } else {
-                          const existingDistance = (() => {
-                            const ep = unique[existingIndex].properties as DistributionLineProperties | null;
-                            return ep && typeof ep.distance_from_edge === 'number' ? ep.distance_from_edge : Number.POSITIVE_INFINITY;
-                          })();
-                          if (distance < existingDistance) {
-                            unique[existingIndex] = current;
-                          }
-                        }
-                        return unique;
-                      }, []);
-                    
-                    return processedFeatures.length === 0 && (
-                      <div className="text-center py-4 text-muted-foreground">
-                        No distribution lines found within 1 mile
-                      </div>
-                    );
-                  })()}
                 </div>
               </div>
             </div>
           </div>
         </TabsContent>
+        )}
       
         <TabsContent value="transmission">
           {/* wrap the whole panel */}

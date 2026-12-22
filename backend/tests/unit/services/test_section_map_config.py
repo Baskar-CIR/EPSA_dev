@@ -176,6 +176,19 @@ class TestElectricalConfig:
     def test_distribution_buffer_is_1_mile(self):
         assert BUFFER_MILES["electrical"]["distribution"] == 1
 
+    def test_bess_distribution_config_has_layers(self, sample_geojson):
+        data = {"data": {"bess_distribution_1mi": {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[-98.3, 29.2], [-98.2, 29.3]]}, "properties": {"category": "charging"}},
+            {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[-98.3, 29.2], [-98.2, 29.2], [-98.2, 29.3], [-98.3, 29.3], [-98.3, 29.2]]]}, "properties": {"category": "discharging"}},
+        ]}}}
+        config = _make_config("electrical", "distribution-bess", sample_geojson, data)
+        assert len(config["layers"]) >= 1
+
+    def test_bess_distribution_buffer_is_1_mile(self):
+        assert BUFFER_MILES["electrical"]["distribution-bess"] == 1
+        assert BUFFER_MILES["electrical"]["distribution-bess-charging"] == 1
+        assert BUFFER_MILES["electrical"]["distribution-bess-discharging"] == 1
+
     def test_service_territory_config_with_features(self, sample_geojson):
         data = {"data": {"service_territories": {"type": "FeatureCollection", "features": [
             {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[-98.5, 29.0], [-98.0, 29.0], [-98.0, 29.5], [-98.5, 29.5], [-98.5, 29.0]]]}, "properties": {"service_territory_name": "TestCo"}},

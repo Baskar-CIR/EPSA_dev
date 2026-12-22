@@ -48,7 +48,7 @@ PACK_GROUP_IDS: Dict[str, str] = {
 PACK_LAYER_COUNTS: Dict[str, int] = {
     FREE_PACK: 3,
     EXPLORER_PACK: 22,
-    INFRASTRUCTURE_PACK: 29,
+    INFRASTRUCTURE_PACK: 30,
     MARKET_INTELLIGENCE_PACK: 16,
 }
 
@@ -151,6 +151,7 @@ PACK_LAYER_KEYS: Dict[str, Tuple[str, ...]] = {
         "brownfields",
         "transmissionLines",
         "distributionLines",
+        "bessDistributionLine",
         "substations",
         "distributionNetworkCoverage",
         "retailServiceTerritories",
@@ -234,6 +235,7 @@ GEOSERVER_LAYER_PACK: Dict[str, str] = {
     "brownfields": INFRASTRUCTURE_PACK,
     "transmission_lines": INFRASTRUCTURE_PACK,
     "us_distribution_lines": INFRASTRUCTURE_PACK,
+    "us_bess_distribution_line": INFRASTRUCTURE_PACK,
     "us_substations": INFRASTRUCTURE_PACK,
     "utility_coverage": INFRASTRUCTURE_PACK,
     "electric_retail_service_territory": INFRASTRUCTURE_PACK,

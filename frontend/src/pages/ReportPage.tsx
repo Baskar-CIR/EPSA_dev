@@ -850,7 +850,11 @@ export default function ReportPage() {
           reportJobError={reportJobError}
           availableSections={manifest?.sections_available}
         >
-          <ReportSectionDetails activeSection={activeSection} />
+          <ReportSectionDetails
+            activeSection={activeSection}
+            projectType={projectData.projectType}
+            projectComponents={projectData.projectComponents}
+          />
         </ReportLayout>
       )}
 

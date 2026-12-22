@@ -26,6 +26,307 @@ from app.services.geoserver_service import geoserver_service
 
 logger = logging.getLogger(__name__)
 
+# Mirrors frontend electricalDistributionDisplayLimit.ts (map + table + screenshots).
+ELECTRICAL_DISTRIBUTION_DISPLAY_LIMIT = 100
+
+
+def _distance_from_edge_from_props(props: Optional[Dict[str, Any]]) -> float:
+    if not isinstance(props, dict):
+        return float("inf")
+    raw = props.get("distance_from_edge")
+    if isinstance(raw, (int, float)):
+        val = float(raw)
+        return val if not math.isnan(val) else float("inf")
+    if isinstance(raw, str) and raw.strip():
+        try:
+            val = float(raw)
+            return val if not math.isnan(val) else float("inf")
+        except ValueError:
+            return float("inf")
+    return float("inf")
+
+
+def _limit_electrical_distribution_features(
+    features: List[Dict[str, Any]],
+    limit: int = ELECTRICAL_DISTRIBUTION_DISPLAY_LIMIT,
+) -> List[Dict[str, Any]]:
+    """Same policy as frontend limitFeaturesForDisplay: nearest to site edge first."""
+    valid = [f for f in features if isinstance(f, dict)]
+    sorted_feats = sorted(
+        valid,
+        key=lambda f: _distance_from_edge_from_props(f.get("properties") or {}),
+    )
+    return sorted_feats[:limit]
+
+
+# Mirrors frontend bessDistributionDisplayLimit.ts (BESS report map overlays only).
+_BESS_HOSTING_CAPACITY_FIELDS = (
+    "feeder_maximum_hosting_capacity_mw",
+    "feeder_minimum_hosting_capacity_mw",
+    "primary_hosting_capacity_mw",
+    "feeder_queued_dg_mw",
+    "substation_bank_peak_mw",
+    "substation_bank_queued_dg_mw",
+    "substation_bank_total_dg_mw",
+    "hosting_capacity_kw",
+    "hosting_capacity_mw",
+    "flicker",
+    "over_voltage_kv",
+    "charged_voltage_deviation",
+    "discharged_voltage_deviation",
+    "charged_regulator_deviation",
+    "discharged_regulator_deviation",
+    "maximum_energy_storage_charging_capacity_mw",
+    "minimum_energy_storage_charging_capacity_mw",
+    "maximum_energy_storage_discharging_capacity_mw",
+    "minimum_energy_storage_discharging_capacity_mw",
+    "thermal_capacity_mw",
+    "discharged_thermal_capacity_mw",
+    "distribution_feeder_rating_mw",
+    "substation_bank_rating_mva",
+    "substation_peak_load_mw",
+    "total_firm_capacity_mw",
+    "feeder_queue_capacity",
+    "feeder_rating",
+)
+_BESS_VOLTAGE_FIELDS = (
+    "feeder_voltage_kv",
+    "primary_voltage_kv",
+    "voltage_kv",
+    "circuit_voltage_kv",
+    "local_voltage_kv",
+)
+_BESS_ATTRIBUTE_SCORE_FIELDS = (
+    "distance_from_edge",
+    "owner_name",
+    "category",
+    "sub_category",
+    "distance_to_substation",
+    "feeder_circuit_designation_file",
+    "feeder_maximum_hosting_capacity_mw",
+    "feeder_minimum_hosting_capacity_mw",
+    "feeder_queued_dg_mw",
+    "feeder_voltage_kv",
+    "gridforce_feeder_url",
+    "nyiso_load_zone",
+    "nyiso_transmission_subzone",
+    "operating_company",
+    "phases",
+    "primary_hosting_capacity_mw",
+    "primary_voltage_kv",
+    "substation_bank_name",
+    "substation_bank_peak_mw",
+    "substation_bank_queued_dg_mw",
+    "substation_bank_total_dg_mw",
+    "transmission_node",
+    "notes",
+    "feeder1",
+    "voltage_kv",
+    "circuit_voltage_kv",
+    "local_voltage_kv",
+    "hosting_capacity_kw",
+    "hosting_capacity_mw",
+    "flicker",
+    "over_voltage_kv",
+    "charged_anti_islanding",
+    "discharged_anti_islanding",
+    "charged_voltage_deviation",
+    "discharged_voltage_deviation",
+    "charged_regulator_deviation",
+    "discharged_regulator_deviation",
+    "maximum_energy_storage_charging_capacity_mw",
+    "minimum_energy_storage_charging_capacity_mw",
+    "maximum_energy_storage_discharging_capacity_mw",
+    "minimum_energy_storage_discharging_capacity_mw",
+    "thermal_capacity_mw",
+    "discharged_thermal_capacity_mw",
+    "distribution_feeder_rating_mw",
+    "substation_bank_rating_mva",
+    "substation_peak_load_mw",
+    "total_firm_capacity_mw",
+    "construction_type",
+    "circuit_id",
+    "system_link",
+    "substation_name",
+    "feeder_queue_capacity",
+    "buffer_distance",
+    "section_id",
+    "feeder_rating",
+)
+
+
+def _is_meaningful_bess_value(value: Any) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return True
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if isinstance(value, float) and math.isnan(value):
+            return False
+        return value != 0 and value != -999999
+    text = str(value).strip()
+    if text in ("", "-", "null", "undefined", "0", "0.0", "0.00"):
+        return False
+    try:
+        as_num = float(text)
+        if as_num == 0:
+            return False
+    except (TypeError, ValueError):
+        pass
+    return True
+
+
+def _flatten_bess_props(props: Dict[str, Any]) -> Dict[str, Any]:
+    """Merge nested plain objects / stringified raw so utility keys are visible."""
+    out: Dict[str, Any] = dict(props)
+
+    def _merge(obj: Dict[str, Any]) -> None:
+        for key, value in obj.items():
+            if isinstance(value, dict):
+                for nested_key, nested_value in value.items():
+                    if isinstance(nested_value, (dict, list)):
+                        continue
+                    out.setdefault(nested_key, nested_value)
+                continue
+            out.setdefault(key, value)
+
+    raw = props.get("raw")
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                _merge(parsed)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            pass
+    elif isinstance(raw, dict):
+        _merge(raw)
+
+    for key, value in props.items():
+        if key == "raw" or not isinstance(value, dict):
+            continue
+        for nested_key, nested_value in value.items():
+            if isinstance(nested_value, (dict, list)):
+                continue
+            out.setdefault(nested_key, nested_value)
+    return out
+
+
+def _lookup_bess_prop(props: Dict[str, Any], key: str) -> Any:
+    if key in props:
+        return props[key]
+    lower = key.lower()
+    for existing in props.keys():
+        if str(existing).lower() == lower:
+            return props[existing]
+    return None
+
+
+def _has_meaningful_bess_field(props: Dict[str, Any], keys: Tuple[str, ...]) -> bool:
+    return any(_is_meaningful_bess_value(_lookup_bess_prop(props, key)) for key in keys)
+
+
+_BESS_REPORT_COLUMN_SKIP_KEYS = {
+    "raw",
+    "geom",
+    "geometry",
+    "the_geom",
+    "bbox",
+    "id",
+    "objectid",
+    "object_id",
+    "shape_length",
+    "shape_leng",
+    "selected",
+    "visible",
+    "fillcolor",
+    "fillopacity",
+    "strokecolor",
+    "strokewidth",
+    "strokeopacity",
+    "color",
+    "isbuffer",
+    "bounds",
+    "geom_type",
+    "has_geojson",
+}
+
+
+def _count_bess_meaningful_attributes(props: Dict[str, Any]) -> int:
+    """Count meaningful attributes for richness ranking (all owner schemas)."""
+    counted: set = set()
+    count = 0
+    for key in _BESS_ATTRIBUTE_SCORE_FIELDS:
+        if _is_meaningful_bess_value(_lookup_bess_prop(props, key)):
+            counted.add(str(key).lower())
+            count += 1
+    for key, value in props.items():
+        low = str(key).lower()
+        if low in _BESS_REPORT_COLUMN_SKIP_KEYS or low in counted:
+            continue
+        if isinstance(value, (dict, list)):
+            continue
+        if _is_meaningful_bess_value(value):
+            counted.add(low)
+            count += 1
+    return count
+
+
+def _bess_category_bucket(props: Dict[str, Any]) -> str:
+    direct = props.get("category") or props.get("Category") or props.get("CATEGORY")
+    if direct:
+        low = str(direct).lower()
+        if "discharg" in low:
+            return "discharging"
+        if "charg" in low:
+            return "charging"
+    sub = str(props.get("sub_category") or "").lower()
+    if "discharg" in sub:
+        return "discharging"
+    if "charg" in sub:
+        return "charging"
+    return "other"
+
+
+def _limit_bess_distribution_features(
+    features: List[Dict[str, Any]],
+    limit: int = ELECTRICAL_DISTRIBUTION_DISPLAY_LIMIT,
+) -> List[Dict[str, Any]]:
+    """
+    BESS-only overlay selection (category-wise, all owner_name values):
+    up to `limit` charging + `limit` discharging + `limit` other.
+    Rank by filled whitelist attributes, then nearest.
+    Hosting + voltage keys boost richness when present but are not a hard gate
+    (Central Hudson and other utilities without those keys still appear).
+    """
+    buckets: Dict[str, List[Tuple[Dict[str, Any], Dict[str, Any]]]] = {
+        "charging": [],
+        "discharging": [],
+        "other": [],
+    }
+    for feat in features:
+        if not isinstance(feat, dict):
+            continue
+        raw_props = feat.get("properties") or {}
+        if not isinstance(raw_props, dict):
+            continue
+        props = _flatten_bess_props(raw_props)
+        if _count_bess_meaningful_attributes(props) <= 0:
+            continue
+        buckets[_bess_category_bucket(props)].append((feat, props))
+
+    selected: List[Dict[str, Any]] = []
+    for bucket in ("charging", "discharging", "other"):
+        ordered = sorted(
+            buckets[bucket],
+            key=lambda item: (
+                -_count_bess_meaningful_attributes(item[1]),
+                _distance_from_edge_from_props(item[1]),
+            ),
+        )
+        selected.extend(feat for feat, _ in ordered[:limit])
+    return selected
+
+
 # AOI (Project Area) color - matches frontend
 AOI_COLOR = "#FF8C00"
 AOI_FILL_OPACITY = 0.0
@@ -35,6 +336,9 @@ AOI_LINE_WIDTH = 2
 BUFFER_MILES: Dict[str, Dict[str, float]] = {
     "electrical": {
         "distribution": 1,
+        "distribution-bess": 1,
+        "distribution-bess-charging": 1,
+        "distribution-bess-discharging": 1,
         "transmission": 5,
         "substations": 5,
     },
@@ -380,6 +684,40 @@ def _buffer_geojson(geojson: Dict[str, Any], distance_km: float) -> Optional[Dic
 def _buffer_miles_geojson(geojson: Dict[str, Any], miles: float) -> Optional[Dict[str, Any]]:
     """Create buffer around GeoJSON centroid in miles. 1 mile ≈ 1.609 km."""
     return _buffer_geojson(geojson, miles * 1.609)
+
+
+def _buffer_aoi_polygon_miles_geojson(geojson: Dict[str, Any], miles: float) -> Optional[Dict[str, Any]]:
+    """Outward buffer from project AOI polygon (EPSG:3857), matching PostGIS distribution/BESS clips."""
+    try:
+        from shapely.geometry import mapping, shape
+        from shapely.ops import transform, unary_union
+        from pyproj import Transformer
+
+        features = geojson.get("features") or []
+        geoms = [shape(f["geometry"]) for f in features if isinstance(f, dict) and f.get("geometry")]
+        if not geoms:
+            return _buffer_miles_geojson(geojson, miles)
+        aoi = unary_union(geoms)
+        to_3857 = Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform
+        to_4326 = Transformer.from_crs("EPSG:3857", "EPSG:4326", always_xy=True).transform
+        buffered = transform(to_4326, transform(to_3857, aoi).buffer(miles * 1609.34))
+        return mapping(buffered)
+    except Exception as e:
+        logger.warning(f"AOI polygon buffer failed, falling back to centroid circle: {e}")
+        return _buffer_miles_geojson(geojson, miles)
+
+
+def _resolve_buffer_geom_for_section(
+    geojson: Dict[str, Any], miles: float, section_id: str, tab_id: Optional[str]
+) -> Optional[Dict[str, Any]]:
+    if section_id == "electrical" and tab_id in (
+        "distribution",
+        "distribution-bess",
+        "distribution-bess-charging",
+        "distribution-bess-discharging",
+    ):
+        return _buffer_aoi_polygon_miles_geojson(geojson, miles)
+    return _buffer_miles_geojson(geojson, miles)
 
 
 POINTER_ARROW_COLOR = "#E53935"
@@ -1230,6 +1568,9 @@ LEGEND_DATA: Dict[Tuple[str, Optional[str]], Dict[str, Any]] = {
     ("constraint_map_analysis", None): {"title": "Constraint Map Layers", "items": [{"color": "#0066CC", "label": "Wetlands"}, {"color": "#87CEEB", "label": "Floodlands"}, {"color": "#FF8C00", "label": "Buildable Areas"}]},
     ("electrical", "service-territory"): {"title": "Service Territories", "items": [{"color": "#FF0000", "label": "Service Territory 1"}, {"color": "#00FF00", "label": "Service Territory 2"}, {"color": "#0000FF", "label": "Service Territory 3"}]},
     ("electrical", "distribution"): {"title": "Distribution Infrastructure", "items": [{"color": "#00FF00", "label": "Hosting Capacity Available"}, {"color": "#FF0000", "label": "No Hosting Capacity"}, {"color": "#FFD700", "label": "1-Mile Buffer Zone", "isStroke": True, "isDashed": True}]},
+    ("electrical", "distribution-bess"): {"title": "BESS Distribution Lines", "items": [{"color": "#7C3AED", "label": "BESS (lines and areas)", "isStroke": True}, {"color": "#FFD700", "label": "1-Mile Buffer Zone", "isStroke": True, "isDashed": True}]},
+    ("electrical", "distribution-bess-charging"): {"title": "BESS Distribution Lines", "items": [{"color": "#7C3AED", "label": "BESS (lines and areas)", "isStroke": True}, {"color": "#FFD700", "label": "1-Mile Buffer Zone", "isStroke": True, "isDashed": True}]},
+    ("electrical", "distribution-bess-discharging"): {"title": "BESS Distribution Lines", "items": [{"color": "#7C3AED", "label": "BESS (lines and areas)", "isStroke": True}, {"color": "#FFD700", "label": "1-Mile Buffer Zone", "isStroke": True, "isDashed": True}]},
     ("electrical", "transmission"): {"title": "Transmission Infrastructure", "items": [{"color": "#00FF00", "label": "Transmission Lines (within 5 mi)", "isStroke": True}, {"color": "#FFD700", "label": "5-Mile Buffer Zone", "isStroke": True, "isDashed": True}]},
     ("electrical", "substations"): {"title": "Electrical Substations", "items": [{"color": "#FFD700", "label": "Electrical Substations"}, {"color": "#FFD700", "label": "5-Mile Buffer Zone", "isStroke": True, "isDashed": True}]},
     ("power_plants", None): {"title": "Power Plants", "items": [
@@ -1374,7 +1715,7 @@ def build_map_config(
         zoom = 12
 
     if buffer_miles > 0:
-        buffer_fc = _buffer_miles_geojson(geojson, buffer_miles)
+        buffer_fc = _resolve_buffer_geom_for_section(geojson, buffer_miles, section_id, tab_id)
         if buffer_fc:
             buf_bounds = _get_bounds({"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": buffer_fc, "properties": {}}]})
             if buf_bounds:
@@ -1840,6 +2181,31 @@ def build_map_config(
             layers.append({"data": overlay, "line": {"line-color": cap_expr, "line-width": 3, "line-opacity": 1}, "filter": ["match", ["geometry-type"], ["LineString", "MultiLineString"], True, False]})
             layers.append({"data": overlay, "circle": {"circle-radius": 6, "circle-color": cap_expr, "circle-stroke-color": "#000000", "circle-stroke-width": 1}, "filter": ["match", ["geometry-type"], ["Point", "MultiPoint"], True, False]})
             layers.append({"data": overlay, "paint": {"fill-color": cap_expr, "fill-opacity": 0.5}})
+    elif section_id == "electrical" and tab_id in (
+        "distribution-bess",
+        "distribution-bess-charging",
+        "distribution-bess-discharging",
+    ):
+        overlay = _extract_generic_overlay(section_id, data, tab_id)
+        if overlay and overlay.get("features"):
+            # Keep selected BESS features clearly visible in the static report image
+            # (same purple as interactive map; higher weight so they survive screenshot compression).
+            line_color = "#7C3AED"
+            layers.append({
+                "data": overlay,
+                "line": {"line-color": line_color, "line-width": 4.5, "line-opacity": 1},
+                "filter": ["match", ["geometry-type"], ["LineString", "MultiLineString"], True, False],
+            })
+            layers.append({
+                "data": overlay,
+                "paint": {"fill-color": line_color, "fill-opacity": 0.55},
+                "filter": ["match", ["geometry-type"], ["Polygon", "MultiPolygon"], True, False],
+            })
+            layers.append({
+                "data": overlay,
+                "line": {"line-color": line_color, "line-width": 2, "line-opacity": 0.9},
+                "filter": ["match", ["geometry-type"], ["Polygon", "MultiPolygon"], True, False],
+            })
     elif section_id == "electrical" and tab_id == "transmission":
         overlay = _extract_generic_overlay(section_id, data, tab_id)
         if overlay and overlay.get("features"):
@@ -2011,7 +2377,7 @@ def build_map_config(
         or (section_id == "environmental_due_diligence" and tab_id in ("te-species", "archaeological", "archaeological-state", "conservation"))
     )
     if buffer_miles > 0 and not skip_generic_buffer:
-        buffer_geom = _buffer_miles_geojson(geojson, buffer_miles)
+        buffer_geom = _resolve_buffer_geom_for_section(geojson, buffer_miles, section_id, tab_id)
         if buffer_geom:
             buffer_fc = {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": buffer_geom, "properties": {}}]}
             layers.insert(0, {
@@ -2548,6 +2914,55 @@ def _extract_generic_overlay(
         if isinstance(analysis, dict) and "conservation_features" in analysis:
             return {"type": "FeatureCollection", "features": analysis.get("conservation_features", [])}
     if section_id == "electrical" and tab_id:
+        # Option B: unified tab returns all BESS features. Legacy charging/discharging
+        # tab ids still filter for old screenshot jobs.
+        if tab_id in (
+            "distribution-bess",
+            "distribution-bess-charging",
+            "distribution-bess-discharging",
+        ):
+            val = data.get("bess_distribution_1mi")
+            if isinstance(val, dict) and isinstance(val.get("features"), list):
+                features = [f for f in val.get("features") or [] if isinstance(f, dict)]
+                if tab_id != "distribution-bess":
+                    want = (
+                        "charging"
+                        if tab_id == "distribution-bess-charging"
+                        else "discharging"
+                    )
+
+                    def _bess_cat(props: dict) -> str:
+                        if not isinstance(props, dict):
+                            return ""
+                        direct = props.get("category") or props.get("Category") or props.get("CATEGORY")
+                        if direct:
+                            low = str(direct).lower()
+                            if "discharg" in low:
+                                return "discharging"
+                            if "charg" in low:
+                                return "charging"
+                            return low
+                        sub = str(props.get("sub_category") or "").lower()
+                        if "discharg" in sub:
+                            return "discharging"
+                        if "charg" in sub:
+                            return "charging"
+                        return ""
+
+                    features = [
+                        f
+                        for f in features
+                        if _bess_cat(f.get("properties") or {}) == want
+                    ]
+                joined = any(
+                    isinstance(f, dict)
+                    and (f.get("properties") or {}).get("segment_count") not in (None, "")
+                    for f in features
+                )
+                return {
+                    "type": "FeatureCollection",
+                    "features": features if joined else _limit_bess_distribution_features(features),
+                }
         key_map = {
             "service-territory": "service_territories",
             "distribution": "distribution_1mi",
@@ -2558,5 +2973,11 @@ def _extract_generic_overlay(
         if key:
             val = data.get(key)
             if isinstance(val, dict) and val.get("features"):
+                if tab_id == "distribution":
+                    raw = val.get("features") or []
+                    return {
+                        "type": "FeatureCollection",
+                        "features": _limit_electrical_distribution_features(raw),
+                    }
                 return val
     return None

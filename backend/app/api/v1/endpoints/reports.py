@@ -1304,6 +1304,7 @@ _SIMPLE_SCREENSHOT_KEYS = {
 _TABBED_SCREENSHOT_KEYS = [
     ("electrical", "service-territory", "service-territory"),
     ("electrical", "distribution", "distribution"),
+    ("electrical", "distribution-bess", "distribution-bess"),
     ("electrical", "transmission", "transmission"),
     ("electrical", "substations", "substations"),
     ("environmental_due_diligence", "federal-wetlands", "federal-wetlands"),
@@ -1468,7 +1469,15 @@ def get_job_section(
             from app.services.datacenter_map_images import enrich_existing_datacenters_section
 
             section_data = enrich_existing_datacenters_section(section_data)
-        return {"data": section_data, "screenshot_url": None, "screenshots": {}}
+        # Signed screenshot URLs are already in GET /manifest (section_screenshots).
+        # Reading and re-signing the manifest here repeated that work on every
+        # section load. The legacy report.json fallback below still resolves
+        # screenshots, because those reports have no manifest for the client.
+        return {
+            "data": section_data,
+            "screenshot_url": None,
+            "screenshots": {},
+        }
     except Exception:
         pass  # Chunk not found — fall through to full JSON extraction
 

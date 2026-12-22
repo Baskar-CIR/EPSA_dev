@@ -23,6 +23,7 @@ export interface LayerState {
   openInfraMap: boolean;
   transmissionLines: boolean;
   distributionLines: boolean;
+  bessDistributionLine: boolean;
   distributionNetworkCoverage: boolean;
   seiaData: boolean;
   retailServiceTerritories: boolean;

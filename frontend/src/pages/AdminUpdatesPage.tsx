@@ -170,7 +170,7 @@ export default function AdminUpdatesPage() {
 <p>We're updating how map layers work on the EPSA <strong>Basic plan</strong>, starting <strong>Monday, 19 October 2026</strong>. You'll have more flexibility to choose the layers you need for your projects, with clear pricing for each group.</p>
 <p>Nothing changes before 19 October, and this update does not affect Pro, Premium or Enterprise subscribers.</p>
 <p><strong>What's changing?</strong></p>
-<p>Today, the EPSA Basic plan includes all map layers. From 19 October, the 70 layers will be organised into four packs. You can choose the packs that best fit your work, and combine them as needed.</p>
+<p>Today, the EPSA Basic plan includes all map layers. From 19 October, the 71 layers will be organised into four packs. You can choose the packs that best fit your work, and combine them as needed.</p>
 <p><strong>Free</strong> &ndash; included with the Basic plan</p>
 <p>Access to States, Counties and Parcels at no extra cost. These layers remain included automatically, so there's nothing you need to do.</p>
 <p><strong>Explorer</strong> &ndash; $9/month</p>
@@ -181,7 +181,7 @@ export default function AdminUpdatesPage() {
 <li>Single month: $12, with no commitment</li>
 </ul>
 <p><strong>Infrastructure</strong> &ndash; $99/month</p>
-<p>29 layers covering transmission and distribution networks, substations, service territories, power plants, pipelines, oil, gas and water wells, mines and mineral resources, and FAA/FCC obstacles.</p>
+<p>30 layers covering transmission and distribution networks, substations, service territories, power plants, pipelines, oil, gas and water wells, mines and mineral resources, and FAA/FCC obstacles.</p>
 <ul>
 <li>12-month plan: $99/month ($1,188/year)</li>
 <li>Annual upfront: $1,188/year</li>

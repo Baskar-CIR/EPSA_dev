@@ -156,7 +156,21 @@ class TestTargetsForSectionPipeline:
         targets = _targets_for_section(results_with_sections, "electrical")
         expected_tabs = {t for s, t, _ in TABBED_SCREENSHOT_KEYS if s == "electrical"}
         actual_tabs = {tab for _, tab, _ in targets}
-        assert actual_tabs == expected_tabs
+        # No BESS lines within a mile: nothing for the BESS map to draw.
+        assert actual_tabs == expected_tabs - {"distribution-bess"}
+
+    def test_bess_map_needs_bess_project_and_lines(self, results_with_sections):
+        line = {"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[-98.4, 29.1], [-98.3, 29.2]]}, "properties": {}}
+        results_with_sections["electrical"]["data"]["bess_distribution_1mi"] = {
+            "type": "FeatureCollection", "features": [line],
+        }
+
+        def tabs(types):
+            return {tab for _, tab, _ in _targets_for_section(results_with_sections, "electrical", types)}
+
+        assert "distribution-bess" in tabs(["solar", "bess"])
+        assert "distribution-bess" not in tabs(["solar"])
+        assert "distribution-bess" not in tabs(["datacenter"])
 
     def test_environmental_tabs_match_registration(self, results_with_sections):
         results_with_sections["environmental_due_diligence"] = {"data": {}}
@@ -265,6 +279,9 @@ class TestConfigPipelineAlignment:
     def test_targets_keys_cover_all_tabbed_sections(self):
         tabbed_sections = {t[0] for t in TABBED_SCREENSHOT_KEYS}
         results = {s: {"data": {}} for s in tabbed_sections}
+        results["electrical"]["data"]["bess_distribution_1mi"] = {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[-98.4, 29.1], [-98.3, 29.2]]}, "properties": {}}
+        ]}
         results["environmental_due_diligence"] = {
             "data": {"archaeological_analysis": {"state_dataset": "covered"}}
         }
