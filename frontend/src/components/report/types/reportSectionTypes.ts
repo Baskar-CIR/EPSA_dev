@@ -486,6 +486,20 @@ export interface EnvironmentalAnalysisData {
     source?: string;
     error?: string;
   };
+  cropland_analysis?: {
+    total_acres: number;
+    classes: Array<{
+      class_code: number;
+      class_name: string;
+      acres: number;
+      percentage: number;
+      color: string;
+    }>;
+    features: Array<any>;
+    analysis_summary: string;
+    source?: string;
+    error?: string;
+  };
   state_species_analysis?: DatasetTabAnalysis;
   mining_analysis?: DatasetTabAnalysis;
   oil_gas_wells_analysis?: DatasetTabAnalysis;

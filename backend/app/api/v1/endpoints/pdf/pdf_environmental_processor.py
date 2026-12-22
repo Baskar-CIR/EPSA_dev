@@ -333,6 +333,7 @@ class EnvironmentalProcessor(BasePDFProcessor):
                     "archaeological": "Archaeological Sites",  # Now position 5
                     "conservation": "Conservation Easements",  # Position 6
                     "land-cover": "Land Cover",
+                    "cropland": "Cropland",
                 }
                 
                 # Get user-friendly title
@@ -539,6 +540,40 @@ class EnvironmentalProcessor(BasePDFProcessor):
                         caption = f"{table_number}: Land Cover"
                         table_caption = Paragraph(caption, self.styles['TableCaption'])
                         table_caption._bookmark_key = "table_land_cover"
+                        table_caption._bookmark_type = "table"
+                        env_content.append(table_caption)
+                        env_content.append(Spacer(1, 0.1*inch))
+                        env_content.append(table)
+
+                elif subsection.name == "cropland":
+                    if subsection.croplandTableData:
+                        headers = [Paragraph(h, self.header_style) for h in [
+                            "Class", "Acres", "Percent of Land"
+                        ]]
+                        col_widths = [3.5*inch, 1.5*inch, 1.5*inch]
+                        table_data = [headers]
+                        for row in subsection.croplandTableData:
+                            table_data.append([
+                                Paragraph(row.class_name or "-", self.data_style),
+                                Paragraph(row.acres or "-", self.data_style),
+                                Paragraph(row.percentage or "-", self.data_style),
+                            ])
+                        table = Table(table_data, colWidths=col_widths, repeatRows=1)
+                        table.setStyle(TableStyle([
+                            ('BACKGROUND', (0, 0), (-1, 0), HexColor('#0F9ED5')),
+                            ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+                            ('ALIGN', (0, 0), (-1, 0), 'CENTER'),
+                            ('FONTNAME', (0, 0), (-1, 0), 'AvenirNext-Bold'),
+                            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                            ('TOPPADDING', (0, 0), (-1, -1), 6),
+                            ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+                            ('GRID', (0, 0), (-1, -1), 0.5, HexColor('#BFBFBF')),
+                            ('LINEBELOW', (0, 0), (-1, 0), 1, HexColor('#BFBFBF')),
+                        ]))
+                        table_number = self.state_manager.add_table("cropland", "Cropland", self.get_section_name())
+                        caption = f"{table_number}: Cropland"
+                        table_caption = Paragraph(caption, self.styles['TableCaption'])
+                        table_caption._bookmark_key = "table_cropland"
                         table_caption._bookmark_type = "table"
                         env_content.append(table_caption)
                         env_content.append(Spacer(1, 0.1*inch))

@@ -20,6 +20,7 @@ export interface LayerState {
   usgsTopo: boolean;
   treeCanopyCover: boolean;
   landCover: boolean;
+  cropland: boolean;
   openInfraMap: boolean;
   transmissionLines: boolean;
   distributionLines: boolean;

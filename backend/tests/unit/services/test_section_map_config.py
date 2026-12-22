@@ -470,6 +470,7 @@ class TestLegendData:
             ("environmental_due_diligence", "archaeological-state"),
             ("environmental_due_diligence", "conservation"),
             ("environmental_due_diligence", "land-cover"),
+            ("environmental_due_diligence", "cropland"),
             ("soil_survey", "corrosivity"),
             ("soil_survey", "ph"),
             ("soil_survey", "hydric"),

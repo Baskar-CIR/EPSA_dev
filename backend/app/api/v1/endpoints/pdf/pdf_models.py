@@ -387,6 +387,7 @@ class Subsection(BaseModel):
     stateWetlandsTableData: Optional[List[StateWetlandsTableRow]] = None
     femaFloodTableData: Optional[List[FemaFloodTableRow]] = None
     landCoverTableData: Optional[List[LandCoverTableRow]] = None
+    croplandTableData: Optional[List[LandCoverTableRow]] = None
     protectedSpeciesTableData: Optional[List[ProtectedSpeciesTableRow]] = None
     # Land & ownership data
     parcelData: Optional[ParcelData] = None

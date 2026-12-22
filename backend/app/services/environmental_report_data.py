@@ -32,6 +32,7 @@ _ENV_ANALYSIS_BLOCKS: Dict[str, tuple[str, str, Optional[str]]] = {
     "archaeological": ("archaeological_analysis", "site_features", None),
     "conservation": ("conservation_analysis", "conservation_features", None),
     "land-cover": ("land_cover_analysis", "classes", "total_acres"),
+    "cropland": ("cropland_analysis", "classes", "total_acres"),
 }
 
 

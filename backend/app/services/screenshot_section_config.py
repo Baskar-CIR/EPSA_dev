@@ -8,7 +8,10 @@ import json
 import logging
 import math
 import os
+from io import BytesIO
 from typing import Any, Dict, List, Optional, Tuple
+
+from PIL import Image, ImageChops, ImageDraw
 
 from app.services.asce_wind import (
     RISK_CATEGORIES,
@@ -22,6 +25,7 @@ from app.services.flood_zone_style import (
     REPORT_LEGEND_ITEMS,
     flood_zone_report_color,
 )
+from app.services.cdl_analysis import CROPLAND_LEGEND_ITEMS
 from app.services.geoserver_service import geoserver_service
 
 logger = logging.getLogger(__name__)
@@ -756,6 +760,159 @@ def _wind_speed_image_layer(bounds: List[List[float]], category: str = "II") -> 
     }
 
 
+CROPLAND_LAYER = "epsa:Cropland_10m_2025_US_F"
+CROPLAND_STYLE = "epsa:us cropland data"
+LAND_COVER_LAYER = "epsa:Annual_NLCD_LndCov_2025_CU_C1V2"
+LAND_COVER_STYLE = "epsa:usa_land_cover"
+CROPLAND_IMAGE_WIDTH = 1024
+
+
+def _aoi_clip_polygons(geojson: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Project-boundary polygons used to hide raster pixels outside the AOI."""
+    if not isinstance(geojson, dict):
+        return []
+    features = geojson.get("features") if geojson.get("type") == "FeatureCollection" else None
+    if features is None and geojson.get("type") in ("Polygon", "MultiPolygon"):
+        return [geojson]
+    polygons: List[Dict[str, Any]] = []
+    for feature in features or []:
+        if not isinstance(feature, dict):
+            continue
+        props = feature.get("properties") or {}
+        if props.get("epsaFeatureType") == "exclusion":
+            continue
+        geom = feature.get("geometry") if feature.get("type") == "Feature" or "geometry" in feature else feature
+        if isinstance(geom, dict) and geom.get("type") in ("Polygon", "MultiPolygon"):
+            polygons.append(geom)
+    return polygons
+
+
+def _ring_pixels(
+    ring: List[Any],
+    west: float,
+    south: float,
+    east: float,
+    north: float,
+    width: int,
+    height: int,
+) -> List[Tuple[float, float]]:
+    x0, y0 = _lonlat_to_mercator(west, south)
+    x1, y1 = _lonlat_to_mercator(east, north)
+    pixels: List[Tuple[float, float]] = []
+    for point in ring:
+        if not isinstance(point, (list, tuple)) or len(point) < 2:
+            continue
+        x, y = _lonlat_to_mercator(float(point[0]), float(point[1]))
+        px = (x - x0) / (x1 - x0) * width if x1 != x0 else 0
+        py = (y1 - y) / (y1 - y0) * height if y1 != y0 else 0
+        pixels.append((px, py))
+    return pixels
+
+
+def clip_png_to_aoi(
+    png: bytes,
+    bounds: List[List[float]],
+    geojson: Optional[Dict[str, Any]],
+) -> bytes:
+    """Make WMS pixels outside the project AOI transparent."""
+    polygons = _aoi_clip_polygons(geojson)
+    if not polygons or not bounds:
+        return png
+    west, south = bounds[0]
+    east, north = bounds[1]
+    image = Image.open(BytesIO(png)).convert("RGBA")
+    mask = Image.new("L", image.size, 0)
+    draw = ImageDraw.Draw(mask)
+    width, height = image.size
+    for geom in polygons:
+        parts = [geom["coordinates"]] if geom["type"] == "Polygon" else geom["coordinates"]
+        for rings in parts:
+            if not rings:
+                continue
+            exterior = _ring_pixels(rings[0], west, south, east, north, width, height)
+            if len(exterior) >= 3:
+                draw.polygon(exterior, fill=255)
+            for hole in rings[1:]:
+                hole_px = _ring_pixels(hole, west, south, east, north, width, height)
+                if len(hole_px) >= 3:
+                    draw.polygon(hole_px, fill=0)
+    red, green, blue, alpha = image.split()
+    clipped = Image.merge("RGBA", (red, green, blue, ImageChops.multiply(alpha, mask)))
+    out = BytesIO()
+    clipped.save(out, format="PNG")
+    return out.getvalue()
+
+
+def _wms_image_layer(
+    bounds: Optional[List[List[float]]],
+    layer: str,
+    style: str,
+    label: str,
+    geojson: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Fetch one styled WMS image for a report raster tab."""
+    if not bounds:
+        return None
+    west, south = bounds[0]
+    east, north = bounds[1]
+    if east <= west or north <= south:
+        return None
+    x0, y0 = _lonlat_to_mercator(west, south)
+    x1, y1 = _lonlat_to_mercator(east, north)
+    height = max(1, round(CROPLAND_IMAGE_WIDTH * (y1 - y0) / (x1 - x0)))
+    params = {
+        "SERVICE": "WMS",
+        "VERSION": "1.1.1",
+        "REQUEST": "GetMap",
+        "LAYERS": layer,
+        "STYLES": style,
+        "SRS": "EPSG:3857",
+        "BBOX": f"{x0},{y0},{x1},{y1}",
+        "WIDTH": str(CROPLAND_IMAGE_WIDTH),
+        "HEIGHT": str(height),
+        "FORMAT": "image/png",
+        "TRANSPARENT": "true",
+    }
+    image = None
+    try:
+        response = geoserver_service.get_sync("epsa", "wms", params)
+        response.raise_for_status()
+        if response.headers.get("content-type", "").startswith("image/"):
+            image = response.content
+            if geojson is not None:
+                image = clip_png_to_aoi(image, bounds, geojson)
+        else:
+            logger.warning("[SS config] %s GetMap returned %s", label, response.headers.get("content-type"))
+    except Exception as exc:
+        logger.warning("[SS config] %s GetMap failed: %s", label, exc)
+    if image is None:
+        return None
+    encoded = base64.b64encode(image).decode("ascii")
+    return {
+        "imageSource": {
+            "url": f"data:image/png;base64,{encoded}",
+            "coordinates": [[west, north], [east, north], [east, south], [west, south]],
+        },
+        "raster": {"raster-opacity": 0.75, "raster-resampling": "nearest"},
+    }
+
+
+def _cropland_image_layer(
+    bounds: Optional[List[List[float]]],
+    geojson: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """USDA CDL raster for the cropland report map, clipped to the project AOI."""
+    return _wms_image_layer(bounds, CROPLAND_LAYER, CROPLAND_STYLE, "cropland", geojson)
+
+
+def _land_cover_image_layer(
+    bounds: Optional[List[List[float]]],
+    geojson: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """NLCD raster for the land cover report map, clipped to the project AOI."""
+    return _wms_image_layer(bounds, LAND_COVER_LAYER, LAND_COVER_STYLE, "land cover", geojson)
+
+
 def _extract_aoi_features(geojson: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Extract AOI features (epsaFeatureType=aoi) from geojson for user boundary."""
     features = geojson.get("features", [])
@@ -1214,6 +1371,7 @@ LEGEND_DATA: Dict[Tuple[str, Optional[str]], Dict[str, Any]] = {
     ("environmental_due_diligence", "archaeological-state"): {"title": "State Historic Inventory", "items": [{"color": "#E53935", "label": "State Historic Property"}, {"color": "#FFD700", "label": "2-Mile Buffer Zone", "isStroke": True, "isDashed": True}]},
     ("environmental_due_diligence", "conservation"): {"title": "Conservation Easements", "items": [{"color": "#4A90E2", "label": "Conservation Easement"}, {"color": "#FFD700", "label": "2-Mile Buffer Zone", "isStroke": True, "isDashed": True}]},
     ("environmental_due_diligence", "land-cover"): {"title": "NLCD Land Cover", "items": [{"color": "#466B9F", "label": "Open Water"}, {"color": "#D1DEF8", "label": "Perennial Ice/Snow"}, {"color": "#DEC5C5", "label": "Developed, Open Space"}, {"color": "#D99282", "label": "Developed, Low Intensity"}, {"color": "#EB0000", "label": "Developed, Medium Intensity"}, {"color": "#AB0000", "label": "Developed, High Intensity"}, {"color": "#B3AC9F", "label": "Barren Land"}, {"color": "#68AB5F", "label": "Deciduous Forest"}, {"color": "#1C5F2C", "label": "Evergreen Forest"}, {"color": "#B5C58F", "label": "Mixed Forest"}, {"color": "#CCB879", "label": "Shrub/Scrub"}, {"color": "#DFDFC2", "label": "Grassland/Herbaceous"}, {"color": "#DCD939", "label": "Pasture/Hay"}, {"color": "#AB6C28", "label": "Cultivated Crops"}, {"color": "#B8D9EB", "label": "Woody Wetlands"}, {"color": "#6C9FB8", "label": "Emergent Herbaceous Wetlands"}]},
+    ("environmental_due_diligence", "cropland"): {"title": "USDA Cropland", "items": CROPLAND_LEGEND_ITEMS},
     ("soil_survey", "soil-analysis"): {"title": "Soil Map Units", "items": [{"color": "#FFA500", "label": "Map Unit Boundaries", "isStroke": True}]},
     ("soil_survey", "corrosivity"): {"title": "Corrosivity Potential", "items": [{"color": "#FF0000", "label": "High"}, {"color": "#FFFF00", "label": "Moderate"}, {"color": "#00FF00", "label": "Low"}, {"color": "#cccccc", "label": "Not rated or not available"}]},
     ("soil_survey", "ph"): {"title": "Soil pH (1:1 H2O)", "items": [{"color": "#FF0000", "label": "< 3.5 (Ultra acid)"}, {"color": "#FF8000", "label": "3.5-4.5"}, {"color": "#FFA500", "label": "4.5-5.1"}, {"color": "#FFD700", "label": "5.1-5.6"}, {"color": "#FFFF00", "label": "5.6-6.1"}, {"color": "#ADFF2F", "label": "6.1-6.6"}, {"color": "#00FF00", "label": "6.6-7.4"}, {"color": "#00FFFF", "label": "7.4-7.9"}, {"color": "#0080FF", "label": "7.9-8.5"}, {"color": "#0000FF", "label": "8.5-9.1"}, {"color": "#8000FF", "label": ">= 9.1"}, {"color": "#FFFFFF", "label": "Not rated or not available"}]},
@@ -1521,6 +1679,14 @@ def build_map_config(
                     "fill-opacity": ["coalesce", ["get", "fillOpacity"], 0.85],
                 },
             })
+        else:
+            land_cover_layer = _land_cover_image_layer(bounds, geojson)
+            if land_cover_layer:
+                layers.append(land_cover_layer)
+    elif section_id == "environmental_due_diligence" and tab_id == "cropland":
+        cropland_layer = _cropland_image_layer(bounds, geojson)
+        if cropland_layer:
+            layers.append(cropland_layer)
     elif section_id == "environmental_due_diligence" and tab_id == "fema":
         # FEMA flood zones: coloured by floodland SLD rule (matches frontend)
         overlay = _extract_generic_overlay(section_id, data, tab_id)
@@ -2036,7 +2202,7 @@ def build_map_config(
     if not layers:
         logger.warning(f"[SS config] No overlay layers for section={section_id} tab={tab_id} (only AOI will show)")
     else:
-        layer_counts = [len(l.get("data", {}).get("features", [])) for l in layers]
+        layer_counts = [len((l.get("data") or {}).get("features", [])) for l in layers]
         logger.debug(f"[SS config] section={section_id} layers={len(layers)} features={layer_counts}")
 
     legend = get_legend_for_section(section_id, tab_id)
@@ -2486,6 +2652,7 @@ def _extract_generic_overlay(
             "archaeological-state": "archaeological_analysis",
             "conservation": "conservation_analysis",
             "land-cover": "land_cover_analysis",
+            "cropland": "cropland_analysis",
         }
         key = key_map.get(tab_id) or "wetlands_analysis"
         analysis = data.get(key) or data.get("wetlands_analysis")

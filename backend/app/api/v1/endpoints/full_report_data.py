@@ -379,6 +379,9 @@ async def process_environmental_analyses(project_id: str, project_types: Optiona
         'land_cover_analysis': environmental.analyze_land_cover(
             environmental.LandCoverAnalysisRequest(project_id=project_id)
         ),
+        'cropland_analysis': environmental.analyze_cropland(
+            environmental.CroplandAnalysisRequest(project_id=project_id)
+        ),
     }
     dataset_tab_analyses = {
         'state_species_analysis': environmental.analyze_state_species,

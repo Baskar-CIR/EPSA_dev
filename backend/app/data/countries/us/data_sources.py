@@ -62,6 +62,7 @@ def us_section_data_sources() -> Dict[str, SectionDataSourceConfig]:
                 "wetland": "public.wetland",
                 "state_wetlands": "public.state_wetlands",
                 "land_cover": "public.land_cover",
+                "crop_land": "public.crop_land",
                 "state_species": "public.us_s_critical_hab_threatened_species",
                 "mines": "public.us_s_mining",
                 "mineral_resources": "public.us_f_mineral_resource",

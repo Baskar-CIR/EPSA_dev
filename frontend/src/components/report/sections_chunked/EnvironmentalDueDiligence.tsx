@@ -51,6 +51,8 @@ export const EnvironmentalDueDiligence: React.FC<EnvironmentalDueDiligenceProps>
     { id: "archaeological", label: "Archaeological" },
     { id: "conservation", label: "Conservation" },
     { id: "land-cover", label: "Land Cover" },
+    // Reports generated before cropland existed have no cropland_analysis block.
+    ...(data?.cropland_analysis ? [{ id: "cropland", label: "Cropland" }] : []),
     // DDR dataset tabs are only present for the project types that generate them.
     ...DATASET_TABS.filter((tab) => data?.[tab.block]).map((tab) => ({ id: tab.id, label: tab.label })),
   ];
@@ -116,6 +118,7 @@ export const EnvironmentalDueDiligence: React.FC<EnvironmentalDueDiligenceProps>
   };
   const conservationData = data?.conservation_analysis;
   const landCoverData = data?.land_cover_analysis;
+  const croplandData = data?.cropland_analysis;
 
   return (
     <div className="space-y-4">
@@ -725,6 +728,75 @@ export const EnvironmentalDueDiligence: React.FC<EnvironmentalDueDiligenceProps>
                       </thead>
                       <tbody>
                         {landCoverData.classes.map((row) => (
+                          <tr key={row.class_code} className="border-t">
+                            <td className="p-2 font-medium">
+                              <span className="inline-block w-3 h-3 rounded-sm mr-2 align-middle" style={{ backgroundColor: row.color }} />
+                              {row.class_name}
+                            </td>
+                            <td className="p-2 text-right">{row.acres.toFixed(2)}</td>
+                            <td className="p-2 text-right">{row.percentage.toFixed(1)}%</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {activeTab === "cropland" && croplandData && (
+        <div className="space-y-4">
+          {croplandData.error ? (
+            <div className="bg-destructive/10 p-4 rounded-lg border border-destructive/20">
+              <p className="text-sm text-destructive">{croplandData.error}</p>
+            </div>
+          ) : (
+            <>
+              <div className="bg-muted p-4 rounded-lg space-y-4">
+                <h3 className="text-lg font-semibold text-foreground">Cropland Analysis</h3>
+                <div className="bg-muted/50 p-4 rounded-lg">
+                  <p className="text-sm leading-relaxed text-foreground">
+                    {croplandData?.analysis_summary || "Cropland analysis data is loading..."}
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-muted p-4 rounded-lg space-y-4">
+                <h4 className="font-semibold">Cropland Map</h4>
+                <div className="relative w-full" style={{ paddingBottom: "56.25%" }}>
+                  <div className="absolute inset-0 bg-muted/50 rounded-lg flex items-center justify-center border overflow-hidden">
+                    {screenshots[activeTab] ? (
+                      <img src={screenshots[activeTab]} alt="Cropland Map" className="w-full h-full object-contain" />
+                    ) : (
+                      <p className="text-muted-foreground">No Map Available</p>
+                    )}
+                  </div>
+                </div>
+                <Legend tabId="environmental-due-diligence-cropland" />
+              </div>
+
+              {croplandData?.classes && croplandData.classes.length > 0 && (
+                <div className="bg-muted p-4 rounded-lg space-y-4">
+                  <h4 className="font-semibold">Cropland Classes</h4>
+                  <div className="bg-muted/50 p-4 rounded-lg mb-4">
+                    <p className="text-sm text-muted-foreground">
+                      <strong>{croplandData.total_acres?.toFixed?.(2) ?? croplandData.total_acres}</strong> acres classified inside the project boundary.
+                    </p>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm table-auto border-collapse">
+                      <thead>
+                        <tr className="bg-muted/50">
+                          <th className="p-2 text-left">Class</th>
+                          <th className="p-2 text-right">Acres</th>
+                          <th className="p-2 text-right">Percent</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {croplandData.classes.map((row) => (
                           <tr key={row.class_code} className="border-t">
                             <td className="p-2 font-medium">
                               <span className="inline-block w-3 h-3 rounded-sm mr-2 align-middle" style={{ backgroundColor: row.color }} />

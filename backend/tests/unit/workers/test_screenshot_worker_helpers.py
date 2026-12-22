@@ -322,12 +322,13 @@ class TestTabbedScreenshotKeys:
         tabs = [t for s, t, _ in TABBED_SCREENSHOT_KEYS if s == "electrical"]
         assert len(tabs) == 4
 
-    def test_env_due_diligence_has_eleven_tabs(self):
+    def test_env_due_diligence_has_twelve_tabs(self):
         tabs = [t for s, t, _ in TABBED_SCREENSHOT_KEYS if s == "environmental_due_diligence"]
-        assert len(tabs) == 11
+        assert len(tabs) == 12
         assert {"state-species", "mining", "oil-gas-wells"} <= set(tabs)
         assert "water-wells" not in tabs
         assert "land-cover" in tabs
+        assert "cropland" in tabs
         assert "archaeological-state" in tabs
 
     def test_soil_survey_has_ten_tabs(self):
