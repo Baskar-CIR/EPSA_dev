@@ -405,6 +405,20 @@ import { FLOOD_ZONE_REPORT_LEGEND } from '@/constants/floodZoneStyles';
             { color: '#FF0000', label: 'Unlikely to Qualify' }
           ]
         };
+      case 'financial-incentives-opportunity-zones':
+        return {
+          title: 'Opportunity Zones',
+          items: [
+            { color: '#6DE1D2', label: 'Federal Opportunity Zones' }
+          ]
+        };
+      case 'financial-incentives-state-opportunity-zones':
+        return {
+          title: 'State Opportunity Zones',
+          items: [
+            { color: '#3B82F6', label: 'State Opportunity Zone' }
+          ]
+        };
       case 'constraint-map-analysis':
         return {
           title: 'Constraint Map Layers',

@@ -16,6 +16,7 @@ import {
   LAYER_DISPLAY_GROUPS,
   LAYER_PACK_CHECKOUT_ENABLED,
 } from '@/constants/layerPacks';
+import { LAYER_CONFIGS } from '@/components/map/config/layerConfig';
 
 const PANEL = path.resolve(__dirname, '../components/map/LayerPanel.tsx');
 
@@ -27,27 +28,30 @@ function panelToggleKeys(): Set<string> {
 }
 
 describe('layer pack catalog', () => {
-  it('matches the plan matrix layer counts', () => {
+  it('matches the advertised pack layer counts', () => {
     // Explorer contributes 20 keys against 22 catalog layers: "Google Street View"
     // and "Archaeological Places (State)" have no state key to gate.
     expect(PACK_LAYER_KEYS[FREE_PACK]).toHaveLength(3);
     expect(PACK_LAYER_KEYS[EXPLORER_PACK]).toHaveLength(20);
     expect(PACK_LAYER_KEYS[INFRASTRUCTURE_PACK]).toHaveLength(29);
-    expect(PACK_LAYER_KEYS[MARKET_INTELLIGENCE_PACK]).toHaveLength(16);
+    expect(PACK_LAYER_KEYS[MARKET_INTELLIGENCE_PACK]).toHaveLength(17);
   });
 
   it('assigns each layer to exactly one pack', () => {
     const keys = Object.values(PACK_LAYER_KEYS).flat();
-    expect(keys).toHaveLength(68);
-    expect(new Set(keys).size).toBe(68);
+    expect(keys).toHaveLength(69);
+    expect(new Set(keys).size).toBe(69);
   });
 
   it('covers every toggle in LayerPanel, and invents none', () => {
     const panel = panelToggleKeys();
     const catalog = new Set(Object.keys(LAYER_KEY_PACK));
+    const bundledSourceKeys = new Set(['stateOpportunityZones']);
 
     const missingFromCatalog = [...panel].filter((k) => !catalog.has(k)).sort();
-    const notInPanel = [...catalog].filter((k) => !panel.has(k)).sort();
+    const notInPanel = [...catalog]
+      .filter((k) => !panel.has(k) && !bundledSourceKeys.has(k))
+      .sort();
 
     expect({ missingFromCatalog, notInPanel }).toEqual({
       missingFromCatalog: [],
@@ -112,7 +116,7 @@ const ADVERTISED: Record<string, number> = {
   [FREE_PACK]: 3,
   [EXPLORER_PACK]: 22,
   [INFRASTRUCTURE_PACK]: 29,
-  [MARKET_INTELLIGENCE_PACK]: 16,
+  [MARKET_INTELLIGENCE_PACK]: 17,
 };
 
 describe('pack layer listings', () => {
@@ -138,6 +142,19 @@ describe('pack layer listings', () => {
     expect(packLayerEntries(EXPLORER_PACK).map((e) => e.name)).toEqual(
       expect.arrayContaining(['Google Street View', 'Archaeological Places (State)'])
     );
+  });
+
+  it('shows both Opportunity Zone sources under one map layer control', () => {
+    const names = packLayerEntries(MARKET_INTELLIGENCE_PACK).map((e) => e.name);
+    expect(names).toContain('Opportunity Zones');
+    expect(panelToggleKeys()).toContain('opportunityZones');
+    expect(panelToggleKeys()).not.toContain('stateOpportunityZones');
+
+    const config = LAYER_CONFIGS.opportunityZones;
+    expect(config.source.type).toBe('raster');
+    expect(config.source).toHaveProperty('minzoom', 3);
+    const tileUrl = 'tiles' in config.source ? config.source.tiles?.[0] ?? '' : '';
+    expect(tileUrl).toContain('LAYERS=epsa:opportunity_zones,epsa:us_s_opportunity_zone');
   });
 
   it('shows grouped layers as one row, not one row each', () => {

@@ -36,6 +36,10 @@ import { processDistributionProperties } from '@/components/map/popup/Distributi
 import { processWindTurbineProperties } from '@/components/map/popup/WindTurbinePopup';
 import { processFiberOpticCableProperties } from '@/components/map/popup/FiberOpticCablePopup';
 import { FLOOD_ZONE_FILL_OPACITY, floodZoneReportColor } from '@/constants/floodZoneStyles';
+import {
+  buildOpportunityZonePopupHTML,
+  combineOpportunityZoneFeatures,
+} from './opportunityZonePopup';
 
 type PopupFormatter = { title?: (p: Record<string, any>) => string; process: (p: Record<string, any>) => GroupedProperties };
 
@@ -122,8 +126,12 @@ const ADDED_POPUP_LAYERS = [
   'federal-wetlands-fill', 'state-wetlands-fill', 'fema-fill', 'land-cover-fill', 'te-species-fill',
   'archaeological-fill', 'archaeological-points', 'conservation-fill', 'conservation-points',
   'env-dataset-fill', 'env-dataset-points', 'notice-points-circle', 'notice-airports-circle',
-  'protected-species-analysis-fill', 'service-territories-fill', 'soil-fill', 'financial-incentives-fill',
+  'protected-species-analysis-fill', 'service-territories-fill', 'soil-fill',
   'report-wind-regions-fill', 'report-wind-hurricane-line', 'report-wind-contours-line',
+];
+const OPPORTUNITY_ZONE_CLICK_LAYERS = [
+  'opportunity-zones-federal-fill',
+  'opportunity-zones-state-fill',
 ];
 
 const CONUS_BOUNDS: [[number, number], [number, number]] = [[-125, 24], [-66.5, 49.5]];
@@ -444,11 +452,59 @@ export const useSectionLayers = ({
         if (Object.values(groups).some((rows) => Object.keys(rows).length)) {
           return renderGroupedHTML(entry.title?.(properties || {}) || getPopupTitleForLayer(layerId), groups);
         }
+
       } catch (err) {
         console.warn('Report popup formatter failed for', layerId, err);
       }
     }
     return buildHoverHTML(entry?.title?.(properties || {}) || getPopupTitleForLayer(layerId), properties, hoverOptionsForLayer(layerId));
+  }
+
+  function attachOpportunityZoneClickPopup(mapInstance: mapboxgl.Map): () => void {
+    const popup = new mapboxgl.Popup({
+      closeButton: true,
+      closeOnClick: true,
+      className: 'custom-popup',
+      maxWidth: '360px',
+    });
+    const onClick = (event: mapboxgl.MapMouseEvent) => {
+      const drawnLayers = OPPORTUNITY_ZONE_CLICK_LAYERS.filter((id) => mapInstance.getLayer(id));
+      const features = drawnLayers.length
+        ? mapInstance.queryRenderedFeatures(event.point, { layers: drawnLayers })
+        : [];
+      const html = buildOpportunityZonePopupHTML(features);
+      if (!html) {
+        popup.remove();
+        return;
+      }
+      popup.setLngLat(event.lngLat).setHTML(html).addTo(mapInstance);
+    };
+    const setPointerCursor = () => {
+      mapInstance.getCanvas().style.cursor = 'pointer';
+    };
+    const clearCursor = () => {
+      mapInstance.getCanvas().style.cursor = '';
+    };
+
+    mapInstance.on('click', onClick);
+    OPPORTUNITY_ZONE_CLICK_LAYERS.forEach((id) => {
+      if (!mapInstance.getLayer(id)) return;
+      mapInstance.on('mouseenter', id, setPointerCursor);
+      mapInstance.on('mouseleave', id, clearCursor);
+    });
+    return () => {
+      mapInstance.off('click', onClick);
+      OPPORTUNITY_ZONE_CLICK_LAYERS.forEach((id) => {
+        try {
+          mapInstance.off('mouseenter', id, setPointerCursor);
+          mapInstance.off('mouseleave', id, clearCursor);
+        } catch {
+          // A tab switch may already have removed the layer.
+        }
+      });
+      clearCursor();
+      popup.remove();
+    };
   }
 
   function getPopupTitleForLayer(layerId: string): string {
@@ -631,7 +687,9 @@ export const useSectionLayers = ({
       // Soil layers
       'soil-fill', 'soil-outline', 'soil-labels',
       // Financial incentives layers
-      'financial-incentives-fill', 'financial-incentives-outline',
+      'financial-incentives-fill', 'financial-incentives-outline', 'financial-incentives-points',
+      'opportunity-zones-federal-fill', 'opportunity-zones-federal-outline',
+      'opportunity-zones-state-fill', 'opportunity-zones-state-outline',
       // Other layers
       'parcel-boundaries-fill', 'parcel-boundaries-line', 'parcel-labels',
       'constraints-fill', 'constraints-line',
@@ -678,6 +736,7 @@ export const useSectionLayers = ({
       'protected-species-analysis-circle',
       'archaeological-source', 'conservation-source', 'env-dataset-source', 'soil-source',
       'financial-incentives-source',
+      'opportunity-zones-combined-source',
       'parcel-boundaries-source', 'constraints-source',
       'topography-source', 'zoning-source', 'hurricane-buffer-source', 'noaa-hurricanes',
       // Power plants
@@ -1004,13 +1063,28 @@ export const useSectionLayers = ({
             hasData = true;
           }
         });
-      } else if (tabId === 'opportunity-zones' && data?.opportunityZones?.features) {
-        data.opportunityZones.features.forEach((feature: any) => {
+      } else if (tabId === 'opportunity-zones') {
+        const features = [
+          ...(data?.opportunityZones?.features || []),
+          ...(data.stateOpportunityZones?.features || []).filter(
+            (feature: any) => feature?.properties?.project_relationship === 'intersects',
+          ),
+        ];
+        features.forEach((feature: any) => {
           if (feature.geometry) {
             addFeatureToBounds(feature, bounds);
             hasData = true;
           }
         });
+      } else if (tabId === 'state-opportunity-zones') {
+        (data?.stateOpportunityZones?.features || [])
+          .filter((feature: any) => feature?.properties?.project_relationship === 'intersects')
+          .forEach((feature: any) => {
+            if (feature.geometry) {
+              addFeatureToBounds(feature, bounds);
+              hasData = true;
+            }
+          });
       }
     } else if (sectionId === 'power_plants') {
       // Fit to buffer radius if provided, else to plant points
@@ -3892,45 +3966,47 @@ export const useSectionLayers = ({
         break;
 
       case 'opportunity-zones':
-        // Use split payload if available; fallback to legacy single collection
-        const ozFC = data.opportunityZones?.features || data.features || [];
-        if (ozFC.length > 0) {
-          // Process features with opportunity zones styling
-          const processedFeatures = ozFC.map((feature: any) => ({
-            ...feature,
-            properties: {
-              ...feature.properties,
-              fillColor: feature.properties?.fillColor || "#6DE1D2",
-              fillOpacity: feature.properties?.fillOpacity ?? 0.6,
-              strokeColor: feature.properties?.strokeColor || "#000000",
-              strokeWidth: feature.properties?.strokeWidth ?? 2,
-            },
-          }));
-          
-          mapInstance.addSource('financial-incentives-source', {
+      case 'state-opportunity-zones':
+        const combinedFeatures = combineOpportunityZoneFeatures(
+          (tabId === 'state-opportunity-zones' ? [] : data.opportunityZones?.features || data.features || []) as GeoJSON.Feature[],
+          (data.stateOpportunityZones?.features || []) as GeoJSON.Feature[],
+        );
+        if (combinedFeatures.length > 0) {
+          mapInstance.addSource('opportunity-zones-combined-source', {
             type: 'geojson',
-            data: { type: 'FeatureCollection', features: processedFeatures }
+            data: { type: 'FeatureCollection', features: combinedFeatures },
           });
-          
+
           mapInstance.addLayer({
-            id: 'financial-incentives-fill',
+            id: 'opportunity-zones-state-fill',
             type: 'fill',
-            source: 'financial-incentives-source',
-            paint: {
-              'fill-color': ['get', 'fillColor'],
-              'fill-opacity': ['get', 'fillOpacity']
-            }
+            source: 'opportunity-zones-combined-source',
+            filter: ['==', ['get', 'zone_type'], 'state'],
+            paint: { 'fill-color': '#3B82F6', 'fill-opacity': 0.5 },
           });
-          
           mapInstance.addLayer({
-            id: 'financial-incentives-outline',
+            id: 'opportunity-zones-state-outline',
             type: 'line',
-            source: 'financial-incentives-source',
-            paint: {
-              'line-color': ['get', 'strokeColor'],
-              'line-width': ['get', 'strokeWidth']
-            }
+            source: 'opportunity-zones-combined-source',
+            filter: ['==', ['get', 'zone_type'], 'state'],
+            paint: { 'line-color': '#1D4ED8', 'line-width': 2 },
           });
+          mapInstance.addLayer({
+            id: 'opportunity-zones-federal-fill',
+            type: 'fill',
+            source: 'opportunity-zones-combined-source',
+            filter: ['==', ['get', 'zone_type'], 'federal'],
+            paint: { 'fill-color': '#6DE1D2', 'fill-opacity': 0.5 },
+          });
+          mapInstance.addLayer({
+            id: 'opportunity-zones-federal-outline',
+            type: 'line',
+            source: 'opportunity-zones-combined-source',
+            filter: ['==', ['get', 'zone_type'], 'federal'],
+            paint: { 'line-color': '#096B68', 'line-width': 2 },
+          });
+
+          hoverCleanupsRef.current.push(attachOpportunityZoneClickPopup(mapInstance));
         }
         break;
     }

@@ -65,6 +65,105 @@ def test_opportunity_zones_keep_only_qualified_tracts():
     assert "upper(trim(oz.ia_qualified)) = 'YES'" in sql
 
 
+def test_state_opportunity_zones_include_only_intersecting_features():
+    from app.api.v1.endpoints import geoprocessing
+
+    db = MagicMock()
+    db.execute.return_value.scalar.return_value = {"type": "FeatureCollection", "features": []}
+    request = SimpleNamespace(geojson={"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {},
+        "geometry": {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]]]}}]}, country_code="US")
+    with patch.object(geoprocessing, "get_db", return_value=iter([db])), \
+            patch.object(geoprocessing.section_data_source_resolver, "get_table_sync",
+                         return_value="public.us_s_opportunity_zone"):
+        asyncio.run(geoprocessing.get_state_opportunity_zones_report(request, current_user=None))
+
+    sql = " ".join(str(c.args[0]) for c in db.execute.call_args_list)
+    assert "ST_Intersects(oz.geom, aoi.geom)" in sql
+    assert "ST_DWithin" not in sql
+    assert "'project_relationship'" in sql
+    assert "'intersects'" in sql
+    assert "within_one_mile" not in sql
+
+
+def test_state_opportunity_zone_pdf_summary_uses_zone_location_not_feature_count():
+    from app.api.v1.endpoints.pdf.pdf_financial_incentives_processor import (
+        state_opportunity_zone_summary,
+    )
+
+    text = state_opportunity_zone_summary([
+        {
+            "census_tract": "Census Tract 9603",
+            "county": "Wilcox",
+            "state": "Georgia",
+            "project_relationship": "intersects",
+        },
+        {
+            "census_tract": "Census Tract 9604",
+            "county": "Wilcox",
+            "state": "Georgia",
+            "project_relationship": "intersects",
+        },
+    ])
+
+    assert text == (
+        "The project area intersects a designated State Opportunity Zone in "
+        "Census Tract 9603, Wilcox County, Georgia; "
+        "Census Tract 9604, Wilcox County, Georgia."
+    )
+    assert "within one mile" not in state_opportunity_zone_summary([])
+    assert state_opportunity_zone_summary([
+        {"project_relationship": "within_one_mile"},
+    ]) == "No State Opportunity Zone designation was identified for the project area."
+    assert state_opportunity_zone_summary(
+        [],
+        error="State Opportunity Zones data could not be loaded.",
+    ) == "State Opportunity Zone designation could not be determined for the project area."
+    assert state_opportunity_zone_summary(
+        [],
+        status="not_evaluated",
+    ) == "State Opportunity Zone designation could not be determined for the project area."
+
+
+def test_pdf_missing_state_opportunity_zone_data_is_not_a_negative_finding():
+    from app.api.v1.endpoints.pdf.pdf_financial_incentives_processor import (
+        STATE_OPPORTUNITY_ZONE_UNDETERMINED,
+        state_opportunity_zone_lookup_unevaluated,
+    )
+
+    assert state_opportunity_zone_lookup_unevaluated(None) is True
+    assert state_opportunity_zone_lookup_unevaluated({}) is True
+    assert state_opportunity_zone_lookup_unevaluated({
+        "features": [],
+        "status": "not_evaluated",
+        "error": "State Opportunity Zones data could not be loaded.",
+    }) is True
+    assert state_opportunity_zone_lookup_unevaluated({
+        "features": [],
+        "tableData": [],
+        "status": "evaluated",
+    }) is False
+    assert STATE_OPPORTUNITY_ZONE_UNDETERMINED == (
+        "State Opportunity Zone designation could not be determined for the project area."
+    )
+
+
+def test_pdf_cdfi_opportunity_zone_conclusion_bolds_the_9604_tract_and_finding():
+    from types import SimpleNamespace
+    from app.api.v1.endpoints.pdf.pdf_financial_incentives_processor import (
+        cdfi_opportunity_zone_conclusion,
+    )
+
+    section = SimpleNamespace(
+        opportunityZonesData={"tableData": [{"name": "Census Tract 9604"}]},
+        financialIncentivesData=[],
+    )
+
+    assert cdfi_opportunity_zone_conclusion(section) == (
+        "<font name='AvenirNext-Bold'>The subject location falls within "
+        "Census Tract 9604 and thus qualifies for the New Markets Tax Credit.</font>"
+    )
+
+
 def test_faa_summary_does_not_count_the_screened_points():
     from app.services import faa_notice_criteria as faa
 

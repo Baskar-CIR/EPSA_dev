@@ -6,6 +6,7 @@ from reportlab.lib.styles import getSampleStyleSheet
 from app.api.v1.endpoints.pdf.pdf_base_processor import keep_subsection_headings_with_content
 from app.api.v1.endpoints.pdf.pdf_observations_recommendations_processor import (
     ObservationsRecommendationsProcessor,
+    resolve_project_place,
 )
 
 
@@ -131,3 +132,41 @@ def test_financial_summary_uses_qualification_and_census_tracts():
     assert "qualifies for the New Markets Tax Credit" in text
     assert "may open up opportunities" in text
     assert "may not open up opportunities" not in text
+
+
+def test_financial_summary_uses_recorded_tract_and_does_not_treat_unlikely_as_qualified():
+    processor = _processor()
+    processor._b = lambda text, color=None: str(text)
+    section = SimpleNamespace(
+        financialIncentivesData=[
+            SimpleNamespace(
+                layer_name="Category 1 Eligibility",
+                layer_type="Low-Income Community",
+                eligibility_criteria="Income-based qualification criteria",
+            ),
+            SimpleNamespace(
+                layer_name="Unlikely to Qualify",
+                layer_type="Energy Community",
+                eligibility_criteria="Meets IRS Energy Community criteria",
+            ),
+        ],
+        opportunityZonesData={
+            "tableData": [{"census_tract": "9604", "county": "Wilcox", "state": "Georgia"}],
+        },
+    )
+    text = processor._build_financial_summary(section)
+    assert "qualifies for Category 1 Eligibility" in text
+    assert "does not fall under the" in text
+    assert "Census Tract 9604" in text
+    assert "qualifies for the New Markets Tax Credit" in text
+
+
+def test_project_place_uses_zone_county_and_state_instead_of_unknown():
+    section = SimpleNamespace(
+        stateOpportunityZonesData={
+            "features": [{"county": "Wilcox", "state": "Georgia", "census_tract": "9604"}],
+        },
+    )
+    county, state = resolve_project_place("Unknown County", "the state", "Wilcox, GA", section)
+    assert county == "Wilcox County"
+    assert state == "Georgia"

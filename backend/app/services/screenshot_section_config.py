@@ -1226,6 +1226,13 @@ LEGEND_DATA: Dict[Tuple[str, Optional[str]], Dict[str, Any]] = {
     ("soil_survey", "farmland_classification"): {"title": "Farmland Classification", "items": [{"color": "#98e598", "label": "All areas are prime farmland"}, {"color": "#a2c0d9", "label": "Farmland of local importance"}, {"color": "#ffb280", "label": "Farmland of local importance, if irrigated"}, {"color": "#80ffff", "label": "Farmland of statewide importance"}, {"color": "#99b2ff", "label": "Farmland of statewide importance, if drained"}, {"color": "#d5ff82", "label": "Farmland of statewide importance, if drained and protected/not frequently flooded"}, {"color": "#ffcc80", "label": "Farmland of statewide importance, if irrigated"}, {"color": "#80bf80", "label": "Farmland of statewide importance, if irrigated and drained"}, {"color": "#bf8080", "label": "Farmland of statewide importance, if irrigated and protected/not frequently flooded"}, {"color": "#b2b2cc", "label": "Farmland of statewide importance, if irrigated and reclaimed of salts/sodium"}, {"color": "#ffcce5", "label": "Farmland of statewide importance, if irrigated and IxC <= 60"}, {"color": "#ff80ff", "label": "Farmland of statewide importance, if protected/not frequently flooded"}, {"color": "#ccb280", "label": "Farmland of statewide importance, if warm enough"}, {"color": "#80c3bb", "label": "Farmland of statewide importance, if warm enough and drained/protected"}, {"color": "#80dfff", "label": "Farmland of unique importance"}, {"color": "#ff8080", "label": "Not prime farmland"}, {"color": "#80fccc", "label": "Prime farmland if drained"}, {"color": "#ffeb80", "label": "Prime farmland if drained and protected/not frequently flooded"}, {"color": "#ffff80", "label": "Prime farmland if irrigated"}, {"color": "#d29494", "label": "Prime farmland if irrigated and drained"}, {"color": "#dbd9b8", "label": "Prime farmland if irrigated and protected/not frequently flooded"}, {"color": "#80c5c5", "label": "Prime farmland if irrigated and reclaimed of salts/sodium"}, {"color": "#8fd8d4", "label": "Prime farmland if irrigated and IxC <= 60"}, {"color": "#bfff80", "label": "Prime farmland if protected/not frequently flooded"}, {"color": "#ffecdc", "label": "Prime farmland if subsoiled removing root-inhibiting layer"}, {"color": "#ededed", "label": "Not rated or not available"}]},
     ("financial_incentives", "low-income"): {"title": "Low-Income Community Analysis", "items": [{"color": "#84b69a", "label": "Category 1 Eligibility"}, {"color": "#d3c3dd", "label": "Additional Selection Criteria Geographic Option 1 CEJST Energy"}, {"color": "#814b94", "label": "Additional Selection Criteria Geographic Option 2 Persistent Poverty County"}]},
     ("financial_incentives", "energy-community"): {"title": "Energy Community", "items": [{"color": "#99E2C1", "label": "Likely Qualifies"}, {"color": "#F9E39A", "label": "Potentially Qualifies"}, {"color": "#FF0000", "label": "Unlikely to Qualify"}]},
+    ("financial_incentives", "opportunity-zones"): {
+        "title": "Opportunity Zones",
+        "items": [
+            {"color": "#6DE1D2", "label": "Federal Opportunity Zones"},
+        ],
+    },
+    ("financial_incentives", "state-opportunity-zones"): {"title": "State Opportunity Zones", "items": [{"color": "#3B82F6", "label": "State Opportunity Zone"}]},
     ("hurricanes", None): {"title": "Hurricane Track Categories", "items": [{"color": "#bd00ff", "label": "Category 5 (H5)", "isStroke": True}, {"color": "#e80cae", "label": "Category 4 (H4)", "isStroke": True}, {"color": "#e83b0c", "label": "Category 3 (H3)", "isStroke": True}, {"color": "#ff7209", "label": "Category 2 (H2)", "isStroke": True}, {"color": "#ffc309", "label": "Category 1 (H1)", "isStroke": True}, {"color": "#6cc343", "label": "Tropical Storm (TS)", "isStroke": True}, {"color": "#1c54ff", "label": "Tropical Depression (TD)", "isStroke": True}, {"color": "#ffffff", "label": "Extratropical (ET)", "isStroke": True}, {"color": "#ffffff", "label": "N/A", "isStroke": True}, {"color": "#FFD700", "label": "Analysis Buffer", "isStroke": True, "isDashed": True}]},
     ("constraint_map_analysis", None): {"title": "Constraint Map Layers", "items": [{"color": "#0066CC", "label": "Wetlands"}, {"color": "#87CEEB", "label": "Floodlands"}, {"color": "#FF8C00", "label": "Buildable Areas"}]},
     ("electrical", "service-territory"): {"title": "Service Territories", "items": [{"color": "#FF0000", "label": "Service Territory 1"}, {"color": "#00FF00", "label": "Service Territory 2"}, {"color": "#0000FF", "label": "Service Territory 3"}]},
@@ -1727,6 +1734,11 @@ def build_map_config(
                         },
                     }
                 )
+    elif section_id == "financial_incentives" and tab_id in ("opportunity-zones", "state-opportunity-zones"):
+        overlay = _extract_generic_overlay(section_id, data, tab_id)
+        zone_features = _opportunity_zone_screenshot_features(data, tab_id, overlay)
+        if zone_features:
+            _append_opportunity_zone_layers(layers, zone_features)
     elif section_id == "financial_incentives" and tab_id:
         overlay = _extract_generic_overlay(section_id, data, tab_id)
         if overlay and overlay.get("features"):
@@ -1774,23 +1786,6 @@ def build_map_config(
                             },
                         }
                     )
-            elif tab_id == "opportunity-zones":
-                for f in overlay.get("features", []):
-                    props = f.get("properties") or {}
-                    processed_features.append(
-                        {
-                            "type": "Feature",
-                            "geometry": f.get("geometry"),
-                            "properties": {
-                                **props,
-                                "fillColor": props.get("fillColor", "#6DE1D2"),
-                                "fillOpacity": props.get("fillOpacity", 0.6),
-                                "strokeColor": props.get("strokeColor", "#000000"),
-                                "strokeWidth": props.get("strokeWidth", 2),
-                            },
-                        }
-                    )
-
             if processed_features:
                 fi_fc = {"type": "FeatureCollection", "features": processed_features}
                 layers.append({"data": fi_fc, "paint": {"fill-color": ["get", "fillColor"], "fill-opacity": ["get", "fillOpacity"]}})
@@ -2428,6 +2423,92 @@ def _soil_color(feature: Dict[str, Any], tab_id: str) -> str:
     return "#FFFFFF"
 
 
+_FEDERAL_OPPORTUNITY_ZONE_FILL = "#6DE1D2"
+_FEDERAL_OPPORTUNITY_ZONE_STROKE = "#096B68"
+_STATE_OPPORTUNITY_ZONE_FILL = "#3B82F6"
+_STATE_OPPORTUNITY_ZONE_STROKE = "#1D4ED8"
+
+
+def _paint_opportunity_zone_feature(feature: Dict[str, Any], zone_type: str) -> Dict[str, Any]:
+    """Stamp legend colors so a stored fill cannot paint federal zones in the state teal."""
+    props = dict(feature.get("properties") or {})
+    if zone_type == "federal":
+        fill, stroke, opacity = (
+            _FEDERAL_OPPORTUNITY_ZONE_FILL,
+            _FEDERAL_OPPORTUNITY_ZONE_STROKE,
+            0.5,
+        )
+    else:
+        fill, stroke, opacity = (
+            _STATE_OPPORTUNITY_ZONE_FILL,
+            _STATE_OPPORTUNITY_ZONE_STROKE,
+            0.5,
+        )
+    props.update(
+        {
+            "zone_type": zone_type,
+            "fillColor": fill,
+            "fillOpacity": opacity,
+            "strokeColor": stroke,
+            "strokeWidth": 2,
+        }
+    )
+    return {"type": "Feature", "geometry": feature.get("geometry"), "properties": props}
+
+
+def _opportunity_zone_screenshot_features(
+    data: Dict[str, Any], tab_id: str, overlay: Optional[Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    """Federal map shows federal zones only; the state map shows intersecting state zones only."""
+    painted: List[Dict[str, Any]] = []
+
+    def _usable(feature: Any) -> bool:
+        return isinstance(feature, dict) and bool(feature.get("geometry"))
+
+    if tab_id == "opportunity-zones":
+        for feature in (overlay or {}).get("features") or []:
+            if _usable(feature):
+                painted.append(_paint_opportunity_zone_feature(feature, "federal"))
+    else:
+        for feature in (overlay or {}).get("features") or []:
+            if _usable(feature):
+                painted.append(_paint_opportunity_zone_feature(feature, "state"))
+    return painted
+
+
+def _append_opportunity_zone_layers(layers: List[Dict[str, Any]], features: List[Dict[str, Any]]) -> None:
+    collection = {"type": "FeatureCollection", "features": features}
+    polygon_filter = ["match", ["geometry-type"], ["Polygon", "MultiPolygon"], True, False]
+    point_filter = ["match", ["geometry-type"], ["Point", "MultiPoint"], True, False]
+    layers.append(
+        {
+            "data": collection,
+            "filter": polygon_filter,
+            "paint": {"fill-color": ["get", "fillColor"], "fill-opacity": ["get", "fillOpacity"]},
+        }
+    )
+    layers.append(
+        {
+            "data": collection,
+            "filter": polygon_filter,
+            "line": {"line-color": ["get", "strokeColor"], "line-width": ["get", "strokeWidth"]},
+        }
+    )
+    layers.append(
+        {
+            "data": collection,
+            "filter": point_filter,
+            "circle": {
+                "circle-color": ["get", "fillColor"],
+                "circle-radius": 7,
+                "circle-opacity": ["get", "fillOpacity"],
+                "circle-stroke-color": ["get", "strokeColor"],
+                "circle-stroke-width": 2,
+            },
+        }
+    )
+
+
 def _extract_generic_overlay(
     section_id: str, data: Dict[str, Any], tab_id: Optional[str] = None
 ) -> Optional[Dict[str, Any]]:
@@ -2468,7 +2549,12 @@ def _extract_generic_overlay(
     if section_id == "soil_survey" and isinstance(data.get("geojson"), dict):
         return data["geojson"]
     if section_id == "financial_incentives":
-        key_map = {"low-income": "lowIncome", "energy-community": "energyCommunity", "opportunity-zones": "opportunityZones"}
+        key_map = {
+            "low-income": "lowIncome",
+            "energy-community": "energyCommunity",
+            "opportunity-zones": "opportunityZones",
+            "state-opportunity-zones": "stateOpportunityZones",
+        }
         key = key_map.get(tab_id or "")
         if not key:
             return None

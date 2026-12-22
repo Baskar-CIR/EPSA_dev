@@ -41,6 +41,7 @@ import {
   ensureHurricaneTracksLayer,
 } from "./utils/hurricaneMapUtils";
 import { energyCommunityFillColor } from "./utils/energyCommunityMapUtils";
+import { combineOpportunityZoneFeatures } from "./utils/opportunityZonePopup";
 
 // Hide parcel overlay only for these environmental tabs
 const HIDE_OVERLAY_TABS = new Set<string>([
@@ -1550,6 +1551,7 @@ function ReportLayoutInner({
           "soil-labels",
           "financial-incentives-fill",
           "financial-incentives-outline",
+          "financial-incentives-points",
         ];
         const environmentalSources = [
           "federal-wetlands-source",
@@ -3693,18 +3695,19 @@ function ReportLayoutInner({
           const fiSection = reportSections["financial_incentives"];
           const fiData = fiSection?.data as any;
           if (fiData && !fiSection?.error) {
-            const ozFeatures = (fiData.opportunityZones?.features ||
-              []) as any[];
-            if (ozFeatures.length > 0) {
-              // Process opportunity zones features with styling
-              const processed = ozFeatures.map((f: any) => ({
-                ...f,
+            const combinedFeatures = combineOpportunityZoneFeatures(
+              (fiData.opportunityZones?.features || []) as GeoJSON.Feature[],
+              [],
+            );
+            if (combinedFeatures.length > 0) {
+              const processed = combinedFeatures.map((feature) => ({
+                ...feature,
                 properties: {
-                  ...f.properties,
-                  fillColor: f.properties?.fillColor || "#6DE1D2",
-                  fillOpacity: Math.max(f.properties?.fillOpacity ?? 0.6, 0.6),
-                  strokeColor: f.properties?.strokeColor || "#000000",
-                  strokeWidth: f.properties?.strokeWidth ?? 2,
+                  ...feature.properties,
+                  fillColor: "#6DE1D2",
+                  fillOpacity: 0.5,
+                  strokeColor: "#096B68",
+                  strokeWidth: feature.properties?.strokeWidth ?? 2,
                 },
               }));
 
@@ -3726,6 +3729,50 @@ function ReportLayoutInner({
                 },
               });
 
+              mapInstance.addLayer({
+                id: "financial-incentives-outline",
+                type: "line",
+                source: "financial-incentives-source",
+                paint: {
+                  "line-color": ["get", "strokeColor"],
+                  "line-width": ["get", "strokeWidth"],
+                },
+              });
+            }
+          }
+        } else if (tabSection.tabConfig?.id === "state-opportunity-zones") {
+          const fiSection = reportSections["financial_incentives"];
+          const fiData = fiSection?.data as any;
+          if (fiData && !fiSection?.error) {
+            const stateFeatures = combineOpportunityZoneFeatures(
+              [],
+              (fiData.stateOpportunityZones?.features || []) as GeoJSON.Feature[],
+            );
+            if (stateFeatures.length > 0) {
+              const processed = stateFeatures.map((feature) => ({
+                ...feature,
+                properties: {
+                  ...feature.properties,
+                  fillColor: "#3B82F6",
+                  fillOpacity: 0.5,
+                  strokeColor: "#1D4ED8",
+                  strokeWidth: feature.properties?.strokeWidth ?? 2,
+                },
+              }));
+              mapInstance.addSource("financial-incentives-source", {
+                type: "geojson",
+                data: { type: "FeatureCollection", features: processed },
+              });
+              features = processed;
+              mapInstance.addLayer({
+                id: "financial-incentives-fill",
+                type: "fill",
+                source: "financial-incentives-source",
+                paint: {
+                  "fill-color": ["get", "fillColor"],
+                  "fill-opacity": ["get", "fillOpacity"],
+                },
+              });
               mapInstance.addLayer({
                 id: "financial-incentives-outline",
                 type: "line",
@@ -4994,6 +5041,50 @@ function ReportLayoutInner({
         // Wait for layers to actually load and render before capturing screenshot
         const waitForLayersToLoad = () => {
           let captured = false; // Flag to prevent double capture
+          const isEnvironmentalTab = String(tabSection.tabId || "").startsWith("environmental-due-diligence");
+          const screenshotEnvironmentalData = isEnvironmentalTab ? environmentalData : undefined;
+          const dropArchaeologicalLayers = () => {
+            if (isEnvironmentalTab) return;
+            ["archaeological-points", "archaeological-outline", "archaeological-fill", "archaeological-buffer"].forEach((layerId) => {
+              if (mapInstance.getLayer(layerId)) mapInstance.removeLayer(layerId);
+            });
+            if (mapInstance.getSource("archaeological-source")) {
+              mapInstance.removeSource("archaeological-source");
+            }
+          };
+          const prepareOpportunityZoneScreenshot = () => {
+            const tabId = tabSection.tabConfig?.id;
+            if (tabId !== "opportunity-zones" && tabId !== "state-opportunity-zones") return;
+            const federalImage = tabId === "opportunity-zones";
+            const hide = federalImage
+              ? ["opportunity-zones-state-fill", "opportunity-zones-state-outline"]
+              : ["opportunity-zones-federal-fill", "opportunity-zones-federal-outline"];
+            hide.forEach((layerId) => {
+              if (mapInstance.getLayer(layerId)) mapInstance.removeLayer(layerId);
+            });
+            const fill = federalImage ? "#6DE1D2" : "#3B82F6";
+            const stroke = federalImage ? "#096B68" : "#1D4ED8";
+            const fillId = federalImage ? "opportunity-zones-federal-fill" : "opportunity-zones-state-fill";
+            const lineId = federalImage ? "opportunity-zones-federal-outline" : "opportunity-zones-state-outline";
+            if (mapInstance.getLayer(fillId)) {
+              mapInstance.setPaintProperty(fillId, "fill-color", fill);
+              mapInstance.setPaintProperty(fillId, "fill-opacity", 0.5);
+              mapInstance.moveLayer(fillId);
+            }
+            if (mapInstance.getLayer(lineId)) {
+              mapInstance.setPaintProperty(lineId, "line-color", stroke);
+              mapInstance.moveLayer(lineId);
+            }
+            if (mapInstance.getLayer("financial-incentives-fill")) {
+              mapInstance.setPaintProperty("financial-incentives-fill", "fill-color", fill);
+              mapInstance.setPaintProperty("financial-incentives-fill", "fill-opacity", 0.5);
+              mapInstance.moveLayer("financial-incentives-fill");
+            }
+            if (mapInstance.getLayer("financial-incentives-outline")) {
+              mapInstance.setPaintProperty("financial-incentives-outline", "line-color", stroke);
+              mapInstance.moveLayer("financial-incentives-outline");
+            }
+          };
 
           // For GeoJSON sources, data loads immediately, so just wait for map to finish rendering
           mapInstance.once("idle", () => {
@@ -5011,6 +5102,8 @@ function ReportLayoutInner({
               ? (protectedSpeciesData?.species || [])
               : undefined;
             
+            dropArchaeologicalLayers();
+            prepareOpportunityZoneScreenshot();
             captureMapScreenshot(
               { current: mapInstance },
               aoiFeatures,
@@ -5101,6 +5194,7 @@ function ReportLayoutInner({
                   "soil-labels",
                   "financial-incentives-fill",
                   "financial-incentives-outline",
+                  "financial-incentives-points",
                   "protected-species-analysis-buffer",
                   "protected-species-analysis-fill",
                   "protected-species-analysis-outline",
@@ -5158,7 +5252,7 @@ function ReportLayoutInner({
                 // Process next tab after cleanup
                 setTimeout(() => processNextTab(tabIndex + 1), 300);
               },
-              environmentalData,
+              screenshotEnvironmentalData,
               /* showParcelOverlay */ shouldShowParcelOverlayForTab(
                 tabSection.tabConfig?.id ?? tabSection.tabId
               ),
@@ -5183,6 +5277,8 @@ function ReportLayoutInner({
               ? (protectedSpeciesData?.species || [])
               : undefined;
             
+            dropArchaeologicalLayers();
+            prepareOpportunityZoneScreenshot();
             captureMapScreenshot(
               { current: mapInstance },
               aoiFeatures,
@@ -5273,6 +5369,7 @@ function ReportLayoutInner({
                   "soil-labels",
                   "financial-incentives-fill",
                   "financial-incentives-outline",
+                  "financial-incentives-points",
                   "protected-species-analysis-buffer",
                   "protected-species-analysis-fill",
                   "protected-species-analysis-outline",
@@ -5329,7 +5426,7 @@ function ReportLayoutInner({
 
                 setTimeout(() => processNextTab(tabIndex + 1), 300);
               },
-              environmentalData,
+              screenshotEnvironmentalData,
               /* showParcelOverlay */ shouldShowParcelOverlayForTab(
                 tabSection.tabConfig?.id ?? tabSection.tabId
               ),

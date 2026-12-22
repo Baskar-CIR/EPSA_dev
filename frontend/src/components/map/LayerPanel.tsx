@@ -1370,7 +1370,7 @@ export const LayerPanel = ({ isOpen, onClose, map, layerStates: propLayerStates,
                   <LayerInfoContent
                     title="Market Intelligence Pack"
                     legendItems={[]}
-                    dataSource="16 layers - Demand, risk, incentives and sentiment."
+                    dataSource="17 layers - Demand, risk, incentives and sentiment."
                   />
                 }
                 checked={false}
@@ -1705,14 +1705,15 @@ export const LayerPanel = ({ isOpen, onClose, map, layerStates: propLayerStates,
                 <LayerItem
                 icon={<HandCoins className="w-4 h-4" />}
                 label='Opportunity Zones'
-                tooltipText='Opportunity Zone program is a federal incentive that encourages long-term private investments in designated low-income communities by giving investors tax benefits.'
+                tooltipText='Shows both Federal and State Opportunity Zone designations.'
                 popoverContent={
                   <LayerInfoContent
                     title="Opportunity Zones Layer Info"
-                    legendItems={[{ color: '#6DE1D2', label: 'Opportunity Zones' }]
-                    
-                  }
-                    dataSource="EPSA Opportunity Zones Database"
+                    legendItems={[
+                      { color: '#6DE1D2', label: 'Federal Opportunity Zones' },
+                      { color: '#3B82F6', label: 'State Opportunity Zones' },
+                    ]}
+                    dataSource="EPSA Federal and State Opportunity Zones"
                   />
                 }
                 checked={layerStates.opportunityZones}

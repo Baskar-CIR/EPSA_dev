@@ -1781,6 +1781,14 @@ export async function generateReport(
       const lowIncomeFC = sectionData?.data?.lowIncome || { type: 'FeatureCollection', features: [] };
       const energyCommunityFC = sectionData?.data?.energyCommunity || { type: 'FeatureCollection', features: [] };
       const opportunityZonesFC = sectionData?.data?.opportunityZones || { type: 'FeatureCollection', features: [] };
+      const stateOpportunityZonesLookup = sectionData?.data?.stateOpportunityZones;
+      const stateOpportunityZonesError = sectionData?.data?.stateOpportunityZonesError;
+      const stateOpportunityZonesEvaluated =
+        stateOpportunityZonesLookup != null &&
+        !(typeof stateOpportunityZonesError === "string" && stateOpportunityZonesError.trim());
+      const stateOpportunityZonesFC = stateOpportunityZonesEvaluated
+        ? stateOpportunityZonesLookup
+        : { type: 'FeatureCollection', features: [] };
       const financialIncentivesFeatures = [
         ...lowIncomeFC.features,
         ...energyCommunityFC.features,
@@ -1910,6 +1918,13 @@ export async function generateReport(
           };
         });
 
+      const stateOpportunityZonesTableData = (stateOpportunityZonesFC?.features || [])
+        .filter((feature: { properties?: any }) => feature.properties)
+        .map((feature: { properties?: any; geometry?: { type?: string } }) => ({
+          ...(feature.properties as Record<string, unknown>),
+          geometry_type: feature.geometry?.type || "Unknown",
+        }));
+
       sectionsData.push({
         sectionName: "financial-incentives",
         title: "Financial Incentives Analysis",
@@ -1924,10 +1939,25 @@ export async function generateReport(
           },
           tableData: opportunityZonesTableData,   // explicit table data used by PDF processor
         },
-        // Include all three screenshots
+        stateOpportunityZonesData: stateOpportunityZonesEvaluated
+          ? {
+              features: stateOpportunityZonesTableData,
+              tableData: stateOpportunityZonesTableData,
+              status: "evaluated",
+            }
+          : {
+              features: [],
+              tableData: [],
+              status: "not_evaluated",
+              ...(typeof stateOpportunityZonesError === "string" && stateOpportunityZonesError.trim()
+                ? { error: stateOpportunityZonesError }
+                : {}),
+            },
+        // Include screenshots for all financial incentive tabs
         lowIncomeScreenshot: screenshots["low-income"],
         energyCommunityScreenshot: screenshots["energy-community"],
         opportunityZonesScreenshot: screenshots["opportunity-zones"],
+        stateOpportunityZonesScreenshot: screenshots["state-opportunity-zones"],
       });
     }
 

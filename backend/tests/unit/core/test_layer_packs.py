@@ -1,10 +1,4 @@
-"""Catalog invariants for the Basic-user layer packs.
-
-The numbers below come from the A3 Plan Matrix of
-261006-LAYER PRICING.EPSA.INT.V5_GJ.xlsx. Two Explorer rows carry no state key
-("Google Street View", "Archaeological Places (State)"), so Explorer contributes
-18 gateable keys against its 20 catalog layers.
-"""
+"""Catalog invariants for the Basic-user layer packs."""
 from datetime import datetime, timezone, timedelta
 
 import pytest
@@ -13,16 +7,22 @@ from app.core import layer_packs as lp
 
 
 class TestPackComposition:
-    def test_layer_counts_match_the_plan_matrix(self):
+    def test_gateable_and_advertised_layer_counts_match(self):
         assert len(lp.PACK_LAYER_KEYS[lp.FREE_PACK]) == 3
         assert len(lp.PACK_LAYER_KEYS[lp.EXPLORER_PACK]) == 20
         assert len(lp.PACK_LAYER_KEYS[lp.INFRASTRUCTURE_PACK]) == 29
-        assert len(lp.PACK_LAYER_KEYS[lp.MARKET_INTELLIGENCE_PACK]) == 16
+        assert len(lp.PACK_LAYER_KEYS[lp.MARKET_INTELLIGENCE_PACK]) == 17
+        assert lp.PACK_LAYER_COUNTS == {
+            lp.FREE_PACK: 3,
+            lp.EXPLORER_PACK: 22,
+            lp.INFRASTRUCTURE_PACK: 29,
+            lp.MARKET_INTELLIGENCE_PACK: 17,
+        }
 
     def test_every_gateable_layer_belongs_to_exactly_one_pack(self):
         keys = [key for keys in lp.PACK_LAYER_KEYS.values() for key in keys]
-        assert len(keys) == 68
-        assert len(set(keys)) == 68
+        assert len(keys) == 69
+        assert len(set(keys)) == 69
 
     def test_free_layers_resolve_to_the_free_pack(self):
         for key in ("states", "counties", "parcels"):
@@ -41,6 +41,10 @@ class TestGeoserverMapping:
 
     def test_power_plant_fuel_layers_share_one_paid_type_name(self):
         assert lp.pack_for_geoserver_layer("epsa:us_powerplant") == lp.INFRASTRUCTURE_PACK
+
+    def test_state_opportunity_zones_belong_to_market_intelligence(self):
+        assert lp.pack_for_layer_key("stateOpportunityZones") == lp.MARKET_INTELLIGENCE_PACK
+        assert lp.pack_for_geoserver_layer("epsa:us_s_opportunity_zone") == lp.MARKET_INTELLIGENCE_PACK
 
     def test_free_and_unmapped_layers_are_not_gated(self):
         # Free boundary layers, and the sentiment map's own layer, stay open.

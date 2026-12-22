@@ -352,6 +352,7 @@ export const useLayerManager = (
     dataCentre: false,
     nationalRiskIndex: false,
     opportunityZones: false,
+    stateOpportunityZones: false,
     sentimentAnalysis: false,
     csaBess: false,
     csaDc: false,
@@ -1573,42 +1574,70 @@ const handleNCEDClick = useCallback(async (e: mapboxgl.MapMouseEvent) => {
     if (interactionsDisabledRef.current) return;
     if (!map) return;
 
+    const clickId = currentClickIdRef.current;
+    if (!clickId) return;
+
     map.getCanvas().style.cursor = 'wait';
 
     try {
-      const geoserver = GEOSERVER_BASE_URL;
-      const params = buildBufferedWmsGetFeatureInfoParams(map, e, {
-        queryLayers: 'epsa:opportunity_zones',
-        layers: 'epsa:opportunity_zones',
-      });
+      const zoneSources = [
+        {
+          key: 'opportunityZones-federal',
+          layer: 'epsa:opportunity_zones',
+          kind: 'Federal',
+        },
+        {
+          key: 'opportunityZones-state',
+          layer: 'epsa:us_s_opportunity_zone',
+          kind: 'State',
+        },
+      ] as const;
+      const results = await Promise.allSettled(zoneSources.map(async (source) => {
+        const params = buildBufferedWmsGetFeatureInfoParams(map, e, {
+          queryLayers: source.layer,
+          layers: source.layer,
+        });
+        const response = await fetchGeoserver(`${GEOSERVER_BASE_URL}/wms?${params.toString()}`);
+        if (!response.ok) {
+          throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        return response.json();
+      }));
 
-      const url = `${geoserver}/wms?${params.toString()}`;
-      const response = await fetchGeoserver(url);
+      results.forEach((result, index) => {
+        const source = zoneSources[index];
+        if (result.status === 'rejected') {
+          console.error(`Error fetching ${source.kind} Opportunity Zone data:`, result.reason);
+          return;
+        }
 
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-      
-      const data = await response.json();
+        const feature = result.value.features?.[0];
+        if (!feature) return;
 
-      if (data.features && data.features.length > 0) {
-        const feature = data.features[0];
-        console.log('Opportunity Zones feature data:', feature);
+        const properties = {
+          ...(feature.properties || {}),
+          zone_type: source.kind.toLowerCase(),
+          designation_name: `${source.kind} Opportunity Zone`,
+        };
         const gisFeature: GeoJSON.Feature = {
           type: 'Feature',
           geometry: feature.geometry,
-          id: feature.properties.id?.toString() || feature.id?.toString() || '',
-          properties: feature.properties
+          id: properties.id?.toString() || feature.id?.toString() || '',
+          properties,
         };
-        if (currentClickIdRef.current) {
-          submitClickResult(currentClickIdRef.current, {
-            key: 'opportunityZones',
-            title: 'Opportunity Zones',
-            feature: gisFeature,
-            grouped: processOpportunityZonesProperties(feature.properties || {})
-          });
-        }
-      }
+        const grouped = source.kind === 'Federal'
+          ? processOpportunityZonesProperties(properties)
+          : processDatasetProperties('State Opportunity Zone', properties);
+        submitClickResult(clickId, {
+          key: source.key,
+          title: `${source.kind} Opportunity Zone`,
+          feature: gisFeature,
+          grouped: {
+            Designation: { Type: source.kind },
+            ...grouped,
+          },
+        });
+      });
     } catch (error) {
       console.error('Error fetching Opportunity Zones data:', error);
     } finally {

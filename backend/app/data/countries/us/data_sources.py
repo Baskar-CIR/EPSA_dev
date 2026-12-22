@@ -112,6 +112,7 @@ def us_section_data_sources() -> Dict[str, SectionDataSourceConfig]:
             tables={
                 "energy_community": "public.energy_community",
                 "opportunity_zones": "public.opportunity_zones",
+                "state_opportunity_zones": "public.us_s_opportunity_zone",
                 "ec_lic": "public.ec_lic",
             }
         ),

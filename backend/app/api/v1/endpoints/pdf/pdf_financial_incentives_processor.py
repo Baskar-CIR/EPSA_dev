@@ -14,9 +14,11 @@ consistent fonts, and asterisk removal.
 
 import logging
 import base64
+import os
 import re
-from typing import List, Optional, Any
+from typing import List, Optional, Sequence, Tuple, Any
 from io import BytesIO
+from xml.sax.saxutils import escape
 from reportlab.lib.units import inch
 from reportlab.lib.pagesizes import letter
 from reportlab.platypus import Flowable, KeepTogether, Paragraph, Spacer, Table, TableStyle, Image, PageBreakIfNotEmpty
@@ -39,6 +41,93 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
+FEDERAL_OPPORTUNITY_ZONE_LEGEND = (
+    "Opportunity Zones",
+    (("#6DE1D2", "Federal Opportunity Zones"),),
+)
+STATE_OPPORTUNITY_ZONE_LEGEND = (
+    "State Opportunity Zones",
+    (("#3B82F6", "State Opportunity Zone"),),
+)
+
+
+def _legend_font(size: int, bold: bool = False):
+    from PIL import ImageFont
+
+    regular = (
+        "C:/Windows/Fonts/arial.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    )
+    bold_faces = (
+        "C:/Windows/Fonts/arialbd.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    )
+    for path in bold_faces if bold else regular:
+        if os.path.exists(path):
+            return ImageFont.truetype(path, size)
+    return ImageFont.load_default()
+
+
+def _corner_has_legend(image) -> bool:
+    """Skip a second stamp when the screenshot capture already drew the legend."""
+    width, height = image.size
+    if width < 120 or height < 80:
+        return False
+    crop = image.crop((width - 280, height - 130, width - 12, height - 12)).convert("RGB")
+    pixels = list(crop.getdata())
+    if not pixels:
+        return False
+    white = sum(1 for red, green, blue in pixels if red > 220 and green > 220 and blue > 220)
+    return white / len(pixels) > 0.2
+
+
+def stamp_opportunity_zone_legend(
+    image_stream: BytesIO,
+    title: str,
+    items: Sequence[Tuple[str, str]],
+) -> BytesIO:
+    """Draw the opportunity-zone legend onto the map image used in the PDF."""
+    from PIL import Image, ImageDraw
+
+    image_stream.seek(0)
+    image = Image.open(image_stream).convert("RGBA")
+    if not _corner_has_legend(image):
+        title_font = _legend_font(14, bold=True)
+        label_font = _legend_font(12)
+        measure = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+        label_width = max(measure.textlength(label, font=label_font) for _, label in items)
+        title_width = measure.textlength(title, font=title_font)
+        box_width = int(max(title_width, label_width + 28) + 24)
+        box_height = 18 + 22 * len(items) + 16
+        margin = 16
+        left = max(margin, image.width - box_width - margin)
+        top = max(margin, image.height - box_height - margin)
+        overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
+        draw = ImageDraw.Draw(overlay)
+        draw.rectangle(
+            (left, top, left + box_width, top + box_height),
+            fill=(255, 255, 255, 235),
+            outline=(0, 0, 0, 255),
+        )
+        draw.text((left + 10, top + 8), title, font=title_font, fill=(0, 0, 0, 255))
+        for index, (color, label) in enumerate(items):
+            item_top = top + 30 + index * 22
+            red = int(color[1:3], 16)
+            green = int(color[3:5], 16)
+            blue = int(color[5:7], 16)
+            draw.rectangle(
+                (left + 10, item_top, left + 26, item_top + 12),
+                fill=(red, green, blue, 255),
+                outline=(0, 0, 0, 255),
+            )
+            draw.text((left + 34, item_top - 2), label, font=label_font, fill=(0, 0, 0, 255))
+        image = Image.alpha_composite(image, overlay)
+
+    output = BytesIO()
+    image.convert("RGB").save(output, format="PNG")
+    output.seek(0)
+    return output
+
 def clean_asterisks(text: str) -> str:
     """Remove all asterisk formatting from text."""
     if not text:
@@ -48,6 +137,104 @@ def clean_asterisks(text: str) -> str:
     # Remove any remaining single asterisks
     cleaned = cleaned.replace('*', '')
     return cleaned
+
+
+STATE_OPPORTUNITY_ZONE_UNDETERMINED = (
+    "State Opportunity Zone designation could not be determined for the project area."
+)
+STATE_OPPORTUNITY_ZONE_NOT_EVALUATED = "not_evaluated"
+
+
+def state_opportunity_zone_lookup_unevaluated(data: Any) -> bool:
+    """True when the lookup failed or the report has no state-zone result."""
+    if not isinstance(data, dict) or not data:
+        return True
+    if str(data.get("status") or "").strip() == STATE_OPPORTUNITY_ZONE_NOT_EVALUATED:
+        return True
+    error = data.get("error")
+    return isinstance(error, str) and bool(error.strip())
+
+
+def state_opportunity_zone_summary(
+    features: Any,
+    error: Any = None,
+    status: Any = None,
+) -> str:
+    """Describe the project relationship to mapped state-zone locations."""
+    if (isinstance(error, str) and error.strip()) or str(status or "").strip() == STATE_OPPORTUNITY_ZONE_NOT_EVALUATED:
+        return STATE_OPPORTUNITY_ZONE_UNDETERMINED
+    if not isinstance(features, list) or not features:
+        return "No State Opportunity Zone designation was identified for the project area."
+
+    rows = [feature for feature in features if isinstance(feature, dict)]
+    intersecting = [row for row in rows if row.get("project_relationship") == "intersects"]
+    if not intersecting:
+        return "No State Opportunity Zone designation was identified for the project area."
+
+    locations = []
+    for row in intersecting:
+        tract = str(row.get("census_tract") or "").strip()
+        county = str(row.get("county") or "").strip()
+        state = str(row.get("state") or "").strip()
+        if tract and not tract.lower().startswith("census tract"):
+            tract = f"Census Tract {tract}"
+        if county and not county.lower().endswith("county"):
+            county = f"{county} County"
+        location = ", ".join(part for part in (tract, county, state) if part)
+        if location and location not in locations:
+            locations.append(location)
+
+    location_text = f" in {'; '.join(locations)}" if locations else ""
+    return (
+        f"The project area intersects a designated State Opportunity Zone"
+        f"{location_text}."
+    )
+
+
+def cdfi_opportunity_zone_conclusion(section: Any) -> str:
+    """Build the CDFI export conclusion and emphasize the qualifying census tract."""
+    data = section.opportunityZonesData or {}
+    opportunity_zones = data.get("opportunityZones") or {}
+    rows = data.get("tableData") or opportunity_zones.get("features") or []
+    names = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or row.get("layer_name") or "").strip()
+        if not name or name == "-":
+            continue
+        if re.fullmatch(r"\d+(?:\.\d+)?", name):
+            name = f"Census Tract {name}"
+        if name not in names:
+            names.append(name)
+
+    qualified_rows = [
+        row for row in (section.financialIncentivesData or [])
+        if row.layer_type == "Opportunity Zones"
+    ]
+    if not names:
+        names = [
+            row.layer_name for row in qualified_rows
+            if row.layer_name and row.layer_name != "-"
+        ]
+    if not names and not qualified_rows:
+        return (
+            "According to the CDFI Opportunity Zones analysis, the proposed site is not located within "
+            "a designated Opportunity Zone. The site may still qualify for other financial incentives."
+        )
+    if not names:
+        return (
+            "<font name='AvenirNext-Bold'>The subject location falls within a designated "
+            "Opportunity Zone and thus qualifies for the New Markets Tax Credit.</font>"
+        )
+
+    tract_text = " and ".join(escape(name) for name in names)
+    return (
+        "<font name='AvenirNext-Bold'>"
+        f"The subject location falls within {tract_text} and thus qualifies for "
+        "the New Markets Tax Credit.</font>"
+    )
+
 
 class FinancialIncentivesProcessor(BasePDFProcessor):
     """Processes Financial Incentives section with numbered subsections"""
@@ -190,8 +377,6 @@ class FinancialIncentivesProcessor(BasePDFProcessor):
                 financial_content.append(figure_caption)
                 financial_content.append(Spacer(1, 0.15*inch))
 
-                
-        
         # Add dynamic analysis conclusion for Low-Income Community (EXACT logic, NO ASTERISKS)
         if section.financialIncentivesData and len(section.financialIncentivesData) > 0:
             # Get low-income community intersections
@@ -332,15 +517,28 @@ class FinancialIncentivesProcessor(BasePDFProcessor):
         financial_content.append(Paragraph(clean_asterisks(ec_conclusion), self.content_style))
         financial_content.append(PageBreakIfNotEmpty())
         
-        # SUBSECTION 3: CDFI OPPORTUNITY ZONES
-        subsection_title_3 = self.add_numbered_subsection("CDFI Opportunity Zones")
+        # SUBSECTION 3: OPPORTUNITY ZONES
+        subsection_title_3 = self.add_numbered_subsection("Opportunity Zones")
         subsection_paragraph_3 = Paragraph(subsection_title_3, self.subsection_style)
         subsection_paragraph_3._bookmark_key = f"subsection_{self.get_section_name()}_{self.subsection_counter}"
         subsection_paragraph_3._bookmark_type = "subsection"
         financial_content.append(subsection_paragraph_3)
         financial_content.append(Spacer(1, 0.15*inch))
         
-        # CDFI Opportunity Zones explanation
+        opportunity_heading_style = ParagraphStyle(
+            "OpportunityZonesHeading",
+            parent=self.content_style,
+            fontName="AvenirNext-Bold",
+        )
+        state_opportunity_heading_style = ParagraphStyle(
+            "StateOpportunityZonesHeading",
+            parent=self.content_style,
+            fontName="AvenirNext-Bold",
+        )
+
+        # Opportunity Zones explanation
+        financial_content.append(Paragraph("Opportunity Zones", opportunity_heading_style))
+        financial_content.append(Spacer(1, 0.1 * inch))
         oz_intro = (
             "The Community Development Financial Institutions (CDFI) Fund's New Markets Tax Credit (NMTC) program "
             "provides tax credits to investors who make qualified equity investments in Community Development Entities (CDEs). "
@@ -354,6 +552,7 @@ class FinancialIncentivesProcessor(BasePDFProcessor):
         if section.opportunityZonesScreenshot:
             img_stream = self.decode_and_save_image(section.opportunityZonesScreenshot)
             if img_stream:
+                img_stream = stamp_opportunity_zone_legend(img_stream, *FEDERAL_OPPORTUNITY_ZONE_LEGEND)
                 page_width = letter[0] - 1.5*inch
                 scale_factor = page_width / TARGET_WIDTH
                 scaled_height = TARGET_HEIGHT * scale_factor
@@ -364,39 +563,74 @@ class FinancialIncentivesProcessor(BasePDFProcessor):
                 # Add figure caption and register in LOF
                 figure_number = self.state_manager.add_figure(
                     "opportunity_zones_analysis",
-                    "CDFI Opportunity Zones analysis for the proposed site",
+                    "Opportunity Zones analysis for the proposed site",
                     self.get_section_name()
                 )
-                caption = f"{figure_number}: CDFI Opportunity Zones analysis for the proposed site"
+                caption = f"{figure_number}: Opportunity Zones analysis for the proposed site"
                 figure_caption = Paragraph(caption, self.styles['FigureCaption'])
                 figure_caption._bookmark_key = "figure_opportunity_zones_analysis"
                 figure_caption._bookmark_type = "figure"
                 financial_content.append(figure_caption)
                 financial_content.append(Spacer(1, 0.15*inch))
-        
-        # Add dynamic analysis conclusion for Opportunity Zones
-        if section.financialIncentivesData and len(section.financialIncentivesData) > 0:
-            # Get opportunity zones intersections
-            oz_data = [f for f in section.financialIncentivesData if f.layer_type == "Opportunity Zones"]
-            
-            if oz_data:
-                oz_conclusion = (
-                    "According to the CDFI Opportunity Zones analysis, the proposed site is located within "
-                    "a designated Opportunity Zone. This may qualify the project for preferential tax treatment "
-                    "under the Opportunity Zones program, subject to meeting all program requirements."
-                )
-            else:
-                oz_conclusion = (
-                    "According to the CDFI Opportunity Zones analysis, the proposed site is not located within "
-                    "a designated Opportunity Zone. The site may still qualify for other financial incentives."
-                )
-        else:
-            oz_conclusion = (
-                "According to the CDFI Opportunity Zones analysis, the proposed site is not located within "
-                "a designated Opportunity Zone. The site may still qualify for other financial incentives."
+
+        oz_conclusion = cdfi_opportunity_zone_conclusion(section)
+        financial_content.append(Paragraph(oz_conclusion, self.content_style))
+
+        financial_content.append(Spacer(1, 0.15 * inch))
+        financial_content.append(
+            Paragraph("State Opportunity Zones", state_opportunity_heading_style)
+        )
+        financial_content.append(Spacer(1, 0.1 * inch))
+        financial_content.append(
+            Paragraph(
+                "State Opportunity Zones are designated by individual states to encourage investment and "
+                "economic development. Programs, benefits, and eligibility requirements vary by state; "
+                "inclusion in a mapped zone does not by itself confirm eligibility for a specific tax "
+                "credit or incentive.",
+                self.content_style,
             )
-        
-        financial_content.append(Paragraph(clean_asterisks(oz_conclusion), self.content_style))
-        
+        )
+
+        if section.stateOpportunityZonesScreenshot:
+            img_stream = self.decode_and_save_image(section.stateOpportunityZonesScreenshot)
+            if img_stream:
+                img_stream = stamp_opportunity_zone_legend(img_stream, *STATE_OPPORTUNITY_ZONE_LEGEND)
+                page_width = letter[0] - 1.5 * inch
+                scale_factor = page_width / TARGET_WIDTH
+                scaled_height = TARGET_HEIGHT * scale_factor
+                financial_content.append(Spacer(1, 0.1 * inch))
+                financial_content.append(Image(img_stream, width=page_width, height=scaled_height))
+                figure_number = self.state_manager.add_figure(
+                    "state_opportunity_zones_analysis",
+                    "State Opportunity Zones map for the proposed site",
+                    self.get_section_name(),
+                )
+                caption = f"{figure_number}: State Opportunity Zones map for the proposed site"
+                figure_caption = Paragraph(caption, self.styles["FigureCaption"])
+                figure_caption._bookmark_key = "figure_state_opportunity_zones_analysis"
+                figure_caption._bookmark_type = "figure"
+                financial_content.append(figure_caption)
+                financial_content.append(Spacer(1, 0.15 * inch))
+
+        state_oz_data = section.stateOpportunityZonesData
+        if state_opportunity_zone_lookup_unevaluated(state_oz_data):
+            state_oz_summary = STATE_OPPORTUNITY_ZONE_UNDETERMINED
+        else:
+            state_oz_features = state_oz_data.get("features") or state_oz_data.get("tableData") or []
+            state_oz_summary = state_opportunity_zone_summary(
+                state_oz_features,
+                state_oz_data.get("error"),
+                state_oz_data.get("status"),
+            )
+        state_oz_summary = escape(clean_asterisks(state_oz_summary))
+        state_oz_summary_style = ParagraphStyle(
+            "StateOpportunityZoneConclusion",
+            parent=self.content_style,
+            fontName="AvenirNext-Bold",
+        )
+        financial_content.append(
+            Paragraph(state_oz_summary, state_oz_summary_style)
+        )
+
         logger.info(f"=== FINANCIAL INCENTIVES COMPLETED - {len(financial_content)} content items ===")
         return financial_content 

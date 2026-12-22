@@ -4,6 +4,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useReportStore } from '../../../stores/reportStore';
 import { useTabContext } from '../contexts/TabContext';
 import { energyCommunityFillColor, energyCommunityStatusMessage } from '../utils/energyCommunityMapUtils';
+import {
+  STATE_OPPORTUNITY_ZONE_DESCRIPTION,
+  stateOpportunityZoneSummary,
+} from '../utils/stateOpportunityZoneSummary';
 // Consumes split payload provided by backend stream: { lowIncome: FC, energyCommunity: FC }
 
 interface FeatureProperties {
@@ -31,8 +35,9 @@ export const FinancialIncentives: React.FC = () => {
   const lowIncomeFC = fiData?.lowIncome?.features as Feature[] | undefined;
   const energyCommunityFC = fiData?.energyCommunity?.features as any[] | undefined;
   const opportunityZonesFC = fiData?.opportunityZones?.features as any[] | undefined;
+  const stateOpportunityZonesFC = fiData?.stateOpportunityZones?.features as any[] | undefined;
 
-  if (!fiData || (!lowIncomeFC && !energyCommunityFC && !opportunityZonesFC)) {
+  if (!fiData || (!lowIncomeFC && !energyCommunityFC && !opportunityZonesFC && !stateOpportunityZonesFC)) {
     return <ShimmerEffect />;
   }
 
@@ -56,8 +61,8 @@ export const FinancialIncentives: React.FC = () => {
     "Potentially Qualifies": "#F9E39A",
     "Unlikely to Qualify": "#FF0000",
 
-    // CDFI Opportunity Zones
-    "CDFI Opportunity Zones": "#6DE1D2",
+    "Federal Opportunity Zones": "#6DE1D2",
+    "State Opportunity Zones": "#3B82F6",
   };
 
   const handleTabChange = (tab: string) => {
@@ -99,10 +104,10 @@ export const FinancialIncentives: React.FC = () => {
         if (s) symSet.add(s);
       });
       return Array.from(symSet);
-    } else {
-      // For Opportunity Zones tab
-      return ['CDFI Opportunity Zones'];
+    } else if (financialTab === 'opportunity-zones') {
+      return ['Federal Opportunity Zones'];
     }
+    return [];
   };
 
   const currentTabLayerNames = getCurrentTabLayerNames();
@@ -120,7 +125,7 @@ export const FinancialIncentives: React.FC = () => {
       <TabsList className="w-full">
         <TabsTrigger value="low-income">Low-Income Community Analysis</TabsTrigger>
         <TabsTrigger value="energy-community">Energy Community Analysis</TabsTrigger>
-        <TabsTrigger value="opportunity-zones">CDFI Opportunity Zones</TabsTrigger>
+        <TabsTrigger value="opportunity-zones">Opportunity Zones</TabsTrigger>
       </TabsList>
 
       <TabsContent value="low-income" className="mt-4">
@@ -225,9 +230,10 @@ export const FinancialIncentives: React.FC = () => {
       <TabsContent value="opportunity-zones" className="mt-4">
       <div className="space-y-4">
       <div className="bg-muted p-4 rounded-lg space-y-4">
-        <h3 className="text-lg font-semibold text-foreground">CDFI Opportunity Zones</h3>
+        <h3 className="text-lg font-semibold text-foreground">Opportunity Zones</h3>
         <div className="mb-4 text-sm">
-          Established by the Tax Cuts and Jobs Act of 2017, CDFI Opportunity Zones, or simply Opportunity Zones, aim 
+          <strong>Opportunity Zones</strong><br />
+          Established by the Tax Cuts and Jobs Act of 2017, Opportunity Zones aim
           to revitalize economically distressed communities across the United States. These designated areas offer 
           significant tax incentives to attract investments in real estate development, businesses, and infrastructure 
           projects. By incentivizing qualified investments, Opportunity Zones aim to spur economic development, create 
@@ -247,6 +253,13 @@ export const FinancialIncentives: React.FC = () => {
                   : `falls within ${opportunityZonesFC.length} designated Opportunity Zone${opportunityZonesFC.length > 1 ? 's' : ''} and thus qualifies for the New Markets Tax Credit.`;
               })()
             : 'does not fall within a designated Opportunity Zone.'}</b>
+        </div>
+        <div className="text-sm">
+          <strong>State Opportunity Zones</strong>
+          <p className="mt-2">{STATE_OPPORTUNITY_ZONE_DESCRIPTION}</p>
+          <p className="mt-2 font-semibold">
+            {stateOpportunityZoneSummary(stateOpportunityZonesFC, fiData?.stateOpportunityZonesError)}
+          </p>
         </div>
         {/* Additional Opportunity Zone Details */}
         {opportunityZonesFC && opportunityZonesFC.length > 0 && (
@@ -307,32 +320,45 @@ export const FinancialIncentives: React.FC = () => {
             {screenshots && screenshots['opportunity-zones'] ? (
               <img
                 src={screenshots['opportunity-zones']}
-                alt="CDFI Opportunity Zones Analysis Map"
+                alt="Opportunity Zones Map"
                 className="w-full h-full object-contain"
               />
             ) : (
               <p className="text-muted-foreground">No Map Available</p>
             )}
+            <div className="absolute bottom-3 right-3 z-10 rounded border border-black bg-white/95 px-3 py-2 text-black shadow-sm">
+              <div className="mb-1 text-xs font-semibold">Opportunity Zones</div>
+              {['Federal Opportunity Zones'].map((layer) => (
+                <div key={layer} className="mt-1 flex items-center gap-2">
+                  <span
+                    className="inline-block h-3 w-4 border border-black"
+                    style={{ backgroundColor: financialIncentivesColorMap[layer] }}
+                  />
+                  <span className="text-xs">{layer}</span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
-        {/* Color legend for current tab layers */}
-        <div className="flex flex-col gap-2 mt-4">
-          {currentTabLayerNames.map(layer => (
-            <div key={layer} className="flex items-center gap-2">
-              <span
-                className="inline-block w-4 h-4 rounded"
-                style={{ backgroundColor: financialIncentivesColorMap[layer] }}
-              />
-              <span
-                className="text-white text-sm font-normal"
-                style={{ fontFamily: 'inherit' }}
-              >
-                {getDisplayName(layer)}
-              </span>
+        </div>
+        {screenshots?.['state-opportunity-zones'] && (
+          <div className="bg-muted p-4 rounded-lg space-y-4">
+            <h4 className="text-sm font-semibold">State Opportunity Zones Map</h4>
+            <div className="relative w-full mb-4" style={{ paddingBottom: '56.25%' }}>
+              <div className="absolute inset-0 bg-muted/50 rounded-lg flex items-center justify-center border overflow-hidden">
+                <img
+                  src={screenshots['state-opportunity-zones']}
+                  alt="State Opportunity Zones Map"
+                  className="w-full h-full object-contain"
+                />
+              </div>
             </div>
-          ))}
-        </div>
-        </div>
+            <div className="flex items-center gap-2">
+              <span className="inline-block w-4 h-4 rounded" style={{ backgroundColor: financialIncentivesColorMap['State Opportunity Zones'] }} />
+              <span className="text-white text-sm font-normal">State Opportunity Zones</span>
+            </div>
+          </div>
+        )}
         </div>
       </TabsContent>
     </Tabs>

@@ -42,14 +42,13 @@ PACK_GROUP_IDS: Dict[str, str] = {
     MARKET_INTELLIGENCE_PACK: "G3",
 }
 
-# Layers advertised per pack, as counted in the A3 Plan Matrix. Explorer counts 22
-# against the 20 keys in PACK_LAYER_KEYS below: two of its catalog rows have no
-# state key, so they ship with the pack but have no checkbox of their own.
+# Layers advertised per pack. Explorer has two catalog rows without state keys,
+# so its 22 layers have 20 map-panel checkboxes.
 PACK_LAYER_COUNTS: Dict[str, int] = {
     FREE_PACK: 3,
     EXPLORER_PACK: 22,
     INFRASTRUCTURE_PACK: 29,
-    MARKET_INTELLIGENCE_PACK: 16,
+    MARKET_INTELLIGENCE_PACK: 17,
 }
 
 # Billing options, straight from the A3 Plan Matrix columns.
@@ -117,8 +116,8 @@ PACK_PRICES_CENTS: Dict[str, Dict[str, int]] = {
 # Map-panel state keys (the argument to handleLayerToggle in LayerPanel.tsx),
 # grouped by the "Layer plan" column of the A4 Layer Catalog.
 #
-# Two catalog rows carry no state key and so have no checkbox to gate:
-# "Google Street View" and "Archaeological Places (State)", both Explorer.
+# Two Explorer catalog rows have no state key or checkbox: Google Street View and
+# Archaeological Places (State).
 PACK_LAYER_KEYS: Dict[str, Tuple[str, ...]] = {
     FREE_PACK: (
         "states",
@@ -182,6 +181,7 @@ PACK_LAYER_KEYS: Dict[str, Tuple[str, ...]] = {
         "broadband",
         "fiberOpticCable",
         "dataCentre",
+        "stateOpportunityZones",
         "energyCommunity",
         "category1Eligibility",
         "cejstEnergy",
@@ -258,6 +258,7 @@ GEOSERVER_LAYER_PACK: Dict[str, str] = {
     "ec_lic_AdditionalSelectionCriteriaGeographicOption1": MARKET_INTELLIGENCE_PACK,
     "ec_lic_AdditionalSelectionCriteriaGeographicOption2": MARKET_INTELLIGENCE_PACK,
     "opportunity_zones": MARKET_INTELLIGENCE_PACK,
+    "us_s_opportunity_zone": MARKET_INTELLIGENCE_PACK,
     "csa_bess": MARKET_INTELLIGENCE_PACK,
     "csa_dc": MARKET_INTELLIGENCE_PACK,
     "csa_solar": MARKET_INTELLIGENCE_PACK,

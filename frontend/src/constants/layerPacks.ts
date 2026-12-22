@@ -49,8 +49,8 @@ export const ENFORCEMENT_START = Date.parse('2026-10-16T00:00:00Z');
 /**
  * Map-panel state keys (the argument to `handleLayerToggle`) grouped by pack.
  *
- * Two catalog rows carry no state key and so have no checkbox to gate:
- * "Google Street View" and "Archaeological Places (State)", both Explorer.
+ * Two Explorer catalog rows have no state key or checkbox: Google Street View and
+ * Archaeological Places (State).
  */
 export const PACK_LAYER_KEYS: Record<PackId, string[]> = {
   [FREE_PACK]: ['states', 'counties', 'parcels'],
@@ -111,6 +111,7 @@ export const PACK_LAYER_KEYS: Record<PackId, string[]> = {
     'broadband',
     'fiberOpticCable',
     'dataCentre',
+    'stateOpportunityZones',
     'energyCommunity',
     'category1Eligibility',
     'cejstEnergy',
@@ -204,6 +205,7 @@ export const LAYER_LABELS: Record<string, string> = {
   nationalRiskIndex: 'US National Risk Index',
   opportunityZones: 'Opportunity Zones',
   persistentPovertyCounty: 'Geographic Option 2 Persistent Poverty',
+  stateOpportunityZones: 'State Opportunity Zones',
   zoning: 'Zoning',
 };
 

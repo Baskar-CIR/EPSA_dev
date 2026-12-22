@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { getCachedSection, setCachedSection } from '@/lib/reportSectionCache';
 import type { ReportManifest } from './useReportManifest';
+import { shouldRefreshStateOpportunityZoneScreenshot } from './reportSectionScreenshots';
 
 export interface SectionPayload {
   data: Record<string, unknown>;
@@ -83,11 +84,15 @@ export function useReportSection(
           if (payload.section?.data && typeof payload.section.data === 'object') {
             const cacheAge = Date.now() - (payload.cachedAt || 0);
             const urlsExpired = cacheAge > 50 * 60 * 1000; // 50 min (signed URLs expire at 60 min)
+            const missingStateZoneScreenshot = shouldRefreshStateOpportunityZoneScreenshot(
+              sectionId,
+              payload.screenshots,
+            );
 
             setSection(payload.section);
             setLoadedSectionId(sectionId);
 
-            if (!urlsExpired && (payload.screenshotUrl || payload.screenshots)) {
+            if (!urlsExpired && !missingStateZoneScreenshot && (payload.screenshotUrl || payload.screenshots)) {
               setScreenshotUrl(payload.screenshotUrl ?? null);
               setScreenshots(payload.screenshots ?? {});
               setIsLoading(false);

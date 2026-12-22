@@ -2278,15 +2278,15 @@ async def get_opportunity_zones_report(request: FinancialIncentivesRequest, curr
         data = result.scalar()
         logger.info("Opportunity zones report query executed successfully.")
 
-        # Apply styling properties
-        OPPORTUNITY_ZONES_COLOR = "#6DE1D2"  # Teal color matching the layer panel
+        OPPORTUNITY_ZONES_COLOR = "#6DE1D2"
 
         if data and "features" in data:
             for feature in data["features"]:
                 feature["properties"]["fillColor"] = OPPORTUNITY_ZONES_COLOR
-                feature["properties"]["fillOpacity"] = 0.6
-                feature["properties"]["strokeColor"] = "#000000"
+                feature["properties"]["fillOpacity"] = 0.5
+                feature["properties"]["strokeColor"] = "#096B68"
                 feature["properties"]["strokeWidth"] = 2
+                feature["properties"]["zone_type"] = "federal"
                 feature["properties"]["dataSource"] = "CDFI Opportunity Zones"
 
         return data
@@ -2300,6 +2300,96 @@ async def get_opportunity_zones_report(request: FinancialIncentivesRequest, curr
         if db:
             db.close()
             logger.info("Database connection closed for opportunity zones report.")
+
+async def get_state_opportunity_zones_report(request: FinancialIncentivesRequest, current_user=Depends(get_current_user)):
+    """Return state opportunity-zone points and polygons intersecting the AOI."""
+    db = None
+    try:
+        db = next(get_db())
+        logger.info("Connected to database for state opportunity zones report.")
+
+        if not request.geojson or "features" not in request.geojson or not request.geojson.get("features"):
+            raise HTTPException(status_code=400, detail="Invalid GeoJSON: Expected FeatureCollection with at least one feature.")
+
+        geometries = [
+            feature.get("geometry")
+            for feature in request.geojson.get("features", [])
+            if feature.get("geometry")
+        ]
+        if not geometries:
+            raise HTTPException(status_code=400, detail="No valid geometries found in FeatureCollection.")
+
+        from app.utils.geometry_repair import create_safe_geojson_object_for_postgis
+
+        clean_geojson = create_safe_geojson_object_for_postgis({
+            "type": "FeatureCollection",
+            "features": [
+                {"type": "Feature", "geometry": geometry, "properties": {}}
+                for geometry in geometries
+            ],
+        })
+        import json as _json
+
+        geometry_collection = {
+            "type": "GeometryCollection",
+            "geometries": [
+                feature.get("geometry")
+                for feature in clean_geojson.get("features", [])
+                if feature.get("geometry")
+            ],
+        }
+        geojson_str = _json.dumps(geometry_collection)
+
+        country_code = getattr(request, "country_code", None) or "US"
+        zones_table = section_data_source_resolver.get_table_sync(
+            country_code, "financial_incentives", "state_opportunity_zones"
+        )
+        query = text(
+            f"""
+            WITH aoi_raw AS (
+                SELECT ST_SetSRID(ST_GeomFromGeoJSON(:geojson), 4326) AS geom
+            ),
+            aoi_valid AS (
+                SELECT ST_MakeValid(ST_Force2D(geom)) AS geom FROM aoi_raw
+            ),
+            aoi AS (
+                SELECT ST_UnaryUnion(ST_CollectionExtract(geom, 3)) AS geom
+                FROM aoi_valid
+            )
+            SELECT jsonb_build_object(
+                'type', 'FeatureCollection',
+                'features', COALESCE(jsonb_agg(
+                    jsonb_build_object(
+                        'type', 'Feature',
+                        'geometry', ST_AsGeoJSON(ST_Force2D(oz.geom))::jsonb,
+                        'properties', (to_jsonb(oz) - 'geom') || jsonb_build_object(
+                            'layer_name', 'State Opportunity Zones',
+                            'fillColor', '#3B82F6',
+                            'fillOpacity', 0.5,
+                            'strokeColor', '#1D4ED8',
+                            'strokeWidth', 2,
+                            'project_relationship', 'intersects'
+                        )
+                    )
+                ), '[]'::jsonb)
+            )
+            FROM {zones_table} oz, aoi
+            WHERE oz.geom IS NOT NULL
+              AND ST_Intersects(oz.geom, aoi.geom);
+            """
+        )
+        result = db.execute(query, {"geojson": geojson_str})
+        return result.scalar()
+
+    except HTTPException as he:
+        raise he
+    except Exception as e:
+        logger.error(f"Error in state opportunity zones report: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Error processing state opportunity zones report: {str(e)}")
+    finally:
+        if db:
+            db.close()
+            logger.info("Database connection closed for state opportunity zones report.")
 
 class PVSystemRequest(BaseModel):
     project_id: str  # Project ID to fetch constraint map data from

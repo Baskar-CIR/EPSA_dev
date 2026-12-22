@@ -2080,14 +2080,14 @@ archaeologicalPlaces: {
         '&FORMAT=image%2Fpng' +
         '&TRANSPARENT=true' +
         '&STYLES=' +
-        '&LAYERS=epsa:opportunity_zones' +
+        '&LAYERS=epsa:opportunity_zones,epsa:us_s_opportunity_zone' +
         '&WIDTH=512' +
         '&HEIGHT=512' +
         '&SRS=EPSG:3857' +
         '&BBOX={bbox-epsg-3857}'
       ],
       tileSize: 512,
-      minzoom: 4,
+      minzoom: 3,
       maxzoom: 18,
       attribution: 'Opportunity Zones © EPSA'
     },
@@ -2098,8 +2098,38 @@ archaeologicalPlaces: {
         source: 'opportunity-zones',
       }
     ]
-  }
-  ,
+  },
+  stateOpportunityZones: {
+    id: 'state-opportunity-zones',
+    source: {
+      type: 'raster',
+      tiles: [
+        `${GEOSERVER_URL}/wms?` +
+        'SERVICE=WMS' +
+        '&VERSION=1.1.1' +
+        '&REQUEST=GetMap' +
+        '&FORMAT=image%2Fpng' +
+        '&TRANSPARENT=true' +
+        '&STYLES=' +
+        '&LAYERS=epsa:us_s_opportunity_zone' +
+        '&WIDTH=512' +
+        '&HEIGHT=512' +
+        '&SRS=EPSG:3857' +
+        '&BBOX={bbox-epsg-3857}'
+      ],
+      tileSize: 512,
+      minzoom: 3,
+      maxzoom: 18,
+      attribution: 'State Opportunity Zones © EPSA'
+    },
+    layers: [
+      {
+        id: 'state-opportunity-zones-data-layer',
+        type: 'raster',
+        source: 'state-opportunity-zones',
+      }
+    ]
+  },
   earthquakeHazard: {
     id: 'us-earthquake-hazard',
     source: {

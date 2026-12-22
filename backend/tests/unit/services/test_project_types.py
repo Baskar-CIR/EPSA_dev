@@ -38,6 +38,16 @@ def test_cache_key_changes_with_project_types():
     assert single != hybrid
 
 
+def test_cache_key_invalidates_reports_without_state_opportunity_zones():
+    from app.api.v1.endpoints.full_report_data import generate_cache_key
+    from app.services.cache_service import cache_service
+
+    legacy_key = cache_service.generate_key(
+        "full_report", "v6_water_availability_ai_text", "p", "TX", "h", "solar"
+    )
+    assert generate_cache_key("p", "TX", "h", "solar") != legacy_key
+
+
 def test_pdf_request_carries_components():
     report_json = {"project_id": "p", "project_type": "datacenter", "project_components": ["solar", "bess"], "sections": {}}
     request = build_report_request(report_json, "Hornett", "Swisher, TX")

@@ -24,7 +24,7 @@ MAP_CAPTURE_SHELL = r"""
     * { margin: 0; padding: 0; box-sizing: border-box; }
     .map-wrapper { position: relative; width: {{WIDTH}}px; height: {{HEIGHT}}px; overflow: hidden; }
     #map { width: 100%; height: 100%; }
-    #legend-root { position: absolute; bottom: 40px; right: 12px; z-index: 2; max-width: 220px; }
+    #legend-root { position: absolute; bottom: 40px; right: 12px; z-index: 2; max-width: 320px; }
     .inset-panel {
       display: none; position: absolute; bottom: 12px; right: 12px; z-index: 3;
       width: 28%; min-width: 200px; aspect-ratio: 4/3;

@@ -2,6 +2,10 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { getCachedSection, setCachedSection } from '@/lib/reportSectionCache';
 import type { ReportManifest } from './useReportManifest';
 import type { SectionPayload } from './useReportSection';
+import {
+  mergeSectionScreenshots,
+  shouldRefreshStateOpportunityZoneScreenshot,
+} from './reportSectionScreenshots';
 
 export interface SectionEntry {
   section: SectionPayload;
@@ -74,8 +78,12 @@ export function useAllSections(
           if (payload.section?.data && typeof payload.section.data === 'object') {
             const cacheAge = Date.now() - (payload.cachedAt || 0);
             const urlsExpired = cacheAge > SIGNED_URL_TTL_MS;
+            const missingStateZoneScreenshot = shouldRefreshStateOpportunityZoneScreenshot(
+              sectionId,
+              payload.screenshots,
+            );
 
-            if (!urlsExpired) {
+            if (!urlsExpired && !missingStateZoneScreenshot) {
               accumulated[sectionId] = {
                 section: payload.section,
                 screenshotUrl: payload.screenshotUrl ?? null,
@@ -87,8 +95,8 @@ export function useAllSections(
             // Data valid but URLs expired — show data instantly, refetch for URLs
             accumulated[sectionId] = {
               section: payload.section,
-              screenshotUrl: null,
-              screenshots: {},
+              screenshotUrl: urlsExpired ? null : payload.screenshotUrl ?? null,
+              screenshots: urlsExpired ? {} : payload.screenshots ?? {},
             };
             updateState();
           }
@@ -111,8 +119,8 @@ export function useAllSections(
         }
 
         const manifestSS = manifest.section_screenshots?.[sectionId];
-        const ssUrl = manifestSS?.screenshot_url ?? resp.screenshot_url ?? null;
-        const ssDict = manifestSS?.screenshots ?? resp.screenshots ?? {};
+        const ssUrl = resp.screenshot_url ?? manifestSS?.screenshot_url ?? null;
+        const ssDict = mergeSectionScreenshots(manifestSS?.screenshots, resp.screenshots);
 
         accumulated[sectionId] = { section: sectionData, screenshotUrl: ssUrl, screenshots: ssDict };
         if (!cancelled) updateState();

@@ -56,6 +56,7 @@ export interface LayerState {
   dataCentre: boolean;
   nationalRiskIndex: boolean;
   opportunityZones: boolean;
+  stateOpportunityZones: boolean;
   sentimentAnalysis: boolean;
   csaBess: boolean;
   csaDc: boolean;

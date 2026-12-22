@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 # v5: DDR dataset tabs on real schemas, FAA tool verdict, quality of life, wind RC, hybrids.
-FULL_REPORT_CACHE_SCHEMA_VERSION = "v6_water_availability_ai_text"
+FULL_REPORT_CACHE_SCHEMA_VERSION = "v7_state_opportunity_zones"
 
 class FullReportRequest(BaseModel):
     project_id: str
@@ -1162,7 +1162,26 @@ async def generate_report_events(request: FullReportRequest, geojson: Dict[str, 
                 logger.warning(f"Opportunity Zones fetch failed: {e}")
                 oz_resp = { 'type': 'FeatureCollection', 'features': [] }
 
-            return { 'lowIncome': lic_resp, 'energyCommunity': ec_resp, 'opportunityZones': oz_resp }
+            state_oz_error = None
+            try:
+                state_oz_resp = await geoprocessing.get_state_opportunity_zones_report(
+                    geoprocessing.FinancialIncentivesRequest(
+                        project_id=request.project_id,
+                        geojson=geojson
+                    )
+                )
+            except Exception as e:
+                logger.warning(f"State Opportunity Zones fetch failed: {e}")
+                state_oz_resp = { 'type': 'FeatureCollection', 'features': [] }
+                state_oz_error = "State Opportunity Zones data could not be loaded."
+
+            return {
+                'lowIncome': lic_resp,
+                'energyCommunity': ec_resp,
+                'opportunityZones': oz_resp,
+                'stateOpportunityZones': state_oz_resp,
+                'stateOpportunityZonesError': state_oz_error,
+            }
 
         # Process each priority group
         for priority in sorted(priority_groups.keys()):

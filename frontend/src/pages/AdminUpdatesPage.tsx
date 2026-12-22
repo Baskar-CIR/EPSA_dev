@@ -188,7 +188,7 @@ export default function AdminUpdatesPage() {
 <li>Single month: $119, with no commitment</li>
 </ul>
 <p><strong>Market Intelligence</strong> &ndash; $119/month</p>
-<p>16 layers covering county sentiment analysis, energy communities, opportunity zones, broadband and fibre, data centres, zoning, hazard risk and ASCE 7-22 wind speed.</p>
+<p>17 layers covering county sentiment analysis, energy communities, federal and state opportunity zones, broadband and fibre, data centres, zoning, hazard risk and ASCE 7-22 wind speed.</p>
 <ul>
 <li>12-month plan: $119/month ($1,428/year)</li>
 <li>Annual upfront: $1,428/year</li>

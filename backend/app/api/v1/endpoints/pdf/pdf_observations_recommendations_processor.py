@@ -22,9 +22,77 @@ except ImportError:
     from pdf_numbering_manager import DocumentStateManager
     from pdf_models import ReportRequest, Section
 
+from app.api.v1.endpoints.county_sentiment import _normalize_state_display_name
 from app.utils.narrative_format import format_distance_miles
 
 logger = logging.getLogger(__name__)
+
+_UNKNOWN_COUNTIES = {"", "-", "unknown", "unknown county"}
+_UNKNOWN_STATES = {"", "-", "unknown", "unknown state", "the state"}
+
+
+def _usable_place(value: Any, unknown: set) -> str:
+    text = str(value or "").strip()
+    if text.lower() in unknown:
+        return ""
+    return text
+
+
+def _county_phrase(value: Any) -> str:
+    text = _usable_place(value, _UNKNOWN_COUNTIES)
+    if not text:
+        return ""
+    if text.lower().endswith(" county"):
+        return text
+    return f"{text} County"
+
+
+def _place_rows(financial_section: Any) -> List[Any]:
+    rows: List[Any] = []
+    if not financial_section:
+        return rows
+    for attr in ("opportunityZonesData", "stateOpportunityZonesData"):
+        data = getattr(financial_section, attr, None)
+        if isinstance(data, dict):
+            for key in ("tableData", "features"):
+                items = data.get(key) or []
+                if isinstance(items, list):
+                    rows.extend(items)
+            zones = data.get("opportunityZones") or {}
+            features = zones.get("features") if isinstance(zones, dict) else None
+            if isinstance(features, list):
+                rows.extend(features)
+    return rows
+
+
+def _row_place(row: Any) -> tuple:
+    if isinstance(row, dict):
+        props = row.get("properties") if isinstance(row.get("properties"), dict) else row
+        return props.get("county"), props.get("state")
+    return getattr(row, "county", None), getattr(row, "state", None)
+
+
+def resolve_project_place(
+    county_name: Any,
+    state_name: Any,
+    location: Any,
+    financial_section: Any = None,
+) -> tuple:
+    """County and state for the observations intro, taken from the project records."""
+    county = _usable_place(county_name, _UNKNOWN_COUNTIES)
+    state = _usable_place(state_name, _UNKNOWN_STATES)
+    for row in _place_rows(financial_section):
+        row_county, row_state = _row_place(row)
+        county = county or _usable_place(row_county, _UNKNOWN_COUNTIES)
+        state = state or _usable_place(row_state, _UNKNOWN_STATES)
+    parts = [part.strip() for part in str(location or "").split(",") if part.strip()]
+    if parts and parts[0].lower() not in _UNKNOWN_COUNTIES:
+        county = county or parts[0]
+    if len(parts) > 1:
+        state = state or _usable_place(parts[1], _UNKNOWN_STATES)
+    if state:
+        state = _normalize_state_display_name(state)
+    return _county_phrase(county) or "Unknown County", state or "the state"
 
 
 class ObservationsRecommendationsProcessor(BasePDFProcessor):
@@ -389,6 +457,12 @@ class ObservationsRecommendationsProcessor(BasePDFProcessor):
             # Intro statements (now also bullets per requested style)
             # Build intro_p1
             project_name_bold = self._b(project_name)
+            county_name, state_name = resolve_project_place(
+                county_name,
+                state_name,
+                location,
+                financial_sec,
+            )
             county_name_bold = self._b(county_name)
             state_name_bold = self._b(state_name)
             project_capacity_bold = self._b(project_capacity) if project_capacity and project_capacity != 'N/A' else None
@@ -403,7 +477,7 @@ class ObservationsRecommendationsProcessor(BasePDFProcessor):
                 capacity_phrase = "."
 
             intro_p1 = (
-                f"The project titled {project_name_bold} is located in {county_name_bold} County, {state_name_bold}{capacity_phrase}"
+                f"The project titled {project_name_bold} is located in {county_name_bold}, {state_name_bold}{capacity_phrase}"
             )
             total_capacity_str = self._fmt_num(total_capacity) + ' MW'
             renewable_capacity_str = self._fmt_num(renewable_capacity) + ' MW'
@@ -3853,11 +3927,9 @@ class ObservationsRecommendationsProcessor(BasePDFProcessor):
             elif isinstance(inc, dict):
                 label = str(inc.get("layer_name") or "")
             normalized_label = label.strip().lower()
-            likely_qualifies = (
-                "unlikely" not in normalized_label
-                and "likely" in normalized_label
-                and "qualif" in normalized_label
-            )
+            if "unlikely" in normalized_label:
+                continue
+            likely_qualifies = "likely" in normalized_label and "qualif" in normalized_label
             if eligibility == "Meets IRS Energy Community criteria" or likely_qualifies:
                 qualifies_energy_community = True
                 break
@@ -3928,11 +4000,13 @@ class ObservationsRecommendationsProcessor(BasePDFProcessor):
             census_tracts = []
             for oz in opportunity_zones_features:
                 if isinstance(oz, dict):
-                    props = oz.get('properties') if isinstance(oz.get('properties'), dict) else {}
-                    name = oz.get('name') or props.get('name') or ''
+                    props = oz.get('properties') if isinstance(oz.get('properties'), dict) else oz
+                    name = oz.get('name') or props.get('name') or props.get('census_tract') or ''
                 else:
-                    name = getattr(oz, 'name', '') or ''
+                    name = getattr(oz, 'name', '') or getattr(oz, 'census_tract', '') or ''
                 name = str(name or '').strip()
+                if re.fullmatch(r"\d+(?:\.\d+)?", name):
+                    name = f"Census Tract {name}"
                 if name and name != '-' and name not in census_tracts:
                     census_tracts.append(name)
             
