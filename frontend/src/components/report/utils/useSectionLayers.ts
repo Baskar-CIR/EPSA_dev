@@ -12,7 +12,7 @@ import { api } from '@/lib/api';
 import { PENDING_EVENT } from './mapLoading';
 import { fetchGeoserver, GEOSERVER_BASE_URL } from '@/lib/geoserver';
 import { BasePopup, type GroupedProperties } from '@/components/map/BasePopup';
-import { processDatasetProperties, processWindSpeedProperties } from '@/components/map/popup/DatasetPopup';
+import { processDatasetProperties, processReapScreeningProperties, processWindSpeedProperties, REAP_POPUP_TITLE } from '@/components/map/popup/DatasetPopup';
 import { processFederalWetlandProperties } from '@/components/map/popup/FederalWetlandsPopup';
 import { processStateWetlandProperties } from '@/components/map/popup/StateWetlandPopup';
 import { processFloodlandProperties } from '@/components/map/popup/FloodlandPopup';
@@ -65,6 +65,11 @@ const REPORT_POPUP_FORMATTERS: Array<[string, PopupFormatter]> = [
     process: processArchaeologicalProperties,
   }],
   ['conservation-', { title: () => 'Conservation Easement', process: processNCEDProperties }],
+  // Shared by the four Financial Incentives tabs; the other three keep the default title and raw table.
+  ['financial-incentives-fill', {
+    title: (p) => (p.isReap ? REAP_POPUP_TITLE : ''),
+    process: (p) => (p.isReap ? processReapScreeningProperties('', { description: p.description }) : {}),
+  }],
   ['env-dataset-', {
     title: (p) => DATASET_LABELS[p.constraintType] || 'Dataset Feature',
     process: (p) => {
@@ -3892,8 +3897,9 @@ export const useSectionLayers = ({
         break;
 
       case 'opportunity-zones':
+      case 'reap-screening':
         // Use split payload if available; fallback to legacy single collection
-        const ozFC = data.opportunityZones?.features || data.features || [];
+        const ozFC = (tabId === 'reap-screening' ? data.reapAreas?.features : data.opportunityZones?.features) || data.features || [];
         if (ozFC.length > 0) {
           // Process features with opportunity zones styling
           const processedFeatures = ozFC.map((feature: any) => ({
@@ -3904,6 +3910,7 @@ export const useSectionLayers = ({
               fillOpacity: feature.properties?.fillOpacity ?? 0.6,
               strokeColor: feature.properties?.strokeColor || "#000000",
               strokeWidth: feature.properties?.strokeWidth ?? 2,
+              ...(tabId === 'reap-screening' && { isReap: true }),
             },
           }));
           

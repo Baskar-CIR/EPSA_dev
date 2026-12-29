@@ -2100,6 +2100,40 @@ archaeologicalPlaces: {
     ]
   }
   ,
+  reapRuralAreaScreening: {
+    id: 'reap-rural-area-screening',
+    source: {
+      type: 'raster',
+      tiles: [
+        `${GEOSERVER_URL}/wms?`
+        + 'SERVICE=WMS'
+        + '&VERSION=1.1.1'
+        + '&REQUEST=GetMap'
+        + '&FORMAT=image%2Fpng'
+        + '&TRANSPARENT=true'
+        + '&STYLES=usda-ineligiable-area' // spelled as published in GeoServer
+        + '&LAYERS=epsa:usda_reap_ineligible'
+        + '&WIDTH=512'
+        + '&HEIGHT=512'
+        + '&SRS=EPSG:3857'
+        + '&BBOX={bbox-epsg-3857}'
+      ],
+      tileSize: 512,
+      minzoom: 4,
+      maxzoom: 18,
+      attribution: 'REAP Rural Area Screening © USDA'
+    },
+    layers: [
+      {
+        id: 'reap-rural-area-screening-layer',
+        type: 'raster',
+        source: 'reap-rural-area-screening',
+        paint: {
+          'raster-opacity': 0.7
+        }
+      }
+    ]
+  },
   earthquakeHazard: {
     id: 'us-earthquake-hazard',
     source: {

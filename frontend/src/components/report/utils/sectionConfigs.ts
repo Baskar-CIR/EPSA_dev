@@ -807,6 +807,10 @@ export const SECTION_CONFIGS: SectionConfig[] = [
       {
         id: "opportunity-zones",
         name: "CDFI Opportunity Zones"
+      },
+      {
+        id: "reap-screening",
+        name: "REAP Rural Area Screening"
       }
     ]
   }

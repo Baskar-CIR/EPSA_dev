@@ -61,20 +61,22 @@ import { auth } from '@/lib/firebase';
 import { FiberOpticCablePopup, processFiberOpticCableProperties } from '../popup/FiberOpticCablePopup';
 import * as turf from '@turf/turf';
 import { toast } from 'sonner';
-import { processDatasetProperties, processWindSpeedProperties } from '../popup/DatasetPopup';
+import { processDatasetProperties, processReapScreeningProperties, processWindSpeedProperties, REAP_POPUP_TITLE } from '../popup/DatasetPopup';
 import { ensureHighlightLayer, showHighlight } from '../mapHighlight';
 
 export { showHighlight };
 
 
 // WMS layers from the dataset library (and the ASCE wind raster), identified on click
-// with GetFeatureInfo through one shared handler.
-const DATASET_WMS_LAYERS: Record<string, { layerId: string; geoserverLayer: string; title: string; style?: string }> = {
+// with GetFeatureInfo through one shared handler. `buffer` is the click tolerance in pixels.
+const DATASET_WMS_LAYERS: Record<string, { layerId: string; geoserverLayer: string; title: string; style?: string; buffer?: string }> = {
   stateEndangeredSpecies: { layerId: 'state-endangered-species-layer', geoserverLayer: 'epsa:us_s_critical_hab_threatened_species', title: 'State Endangered Species' },
   mines: { layerId: 'us-mines-layer', geoserverLayer: 'epsa:us_s_mining', title: 'Mine' },
   mineralResources: { layerId: 'mineral-resources-layer', geoserverLayer: 'epsa:us_f_mineral_resource', title: 'Mineral Resource' },
   waterWells: { layerId: 'water-wells-layer', geoserverLayer: 'epsa:us_f_waterwells', title: 'Water Well' },
   windSpeed: { layerId: 'asce-wind-speed-layer', geoserverLayer: 'epsa:ASCE722_Wind_RC_I_IV_Vmph', title: 'Wind Speed', style: 'asce722_wind_rc_ii' },
+  // Buffer 1: a wider one reports sites just outside the boundary as ineligible.
+  reapRuralAreaScreening: { layerId: 'reap-rural-area-screening-layer', geoserverLayer: 'epsa:usda_reap_ineligible', title: REAP_POPUP_TITLE, style: 'usda-ineligiable-area', buffer: '1' },
 };
 
 
@@ -373,7 +375,8 @@ export const useLayerManager = (
     mines: false,
     mineralResources: false,
     waterWells: false,
-    windSpeed: false
+    windSpeed: false,
+    reapRuralAreaScreening: false
   });
 
 
@@ -2461,6 +2464,8 @@ const handleNCEDClick = useCallback(async (e: mapboxgl.MapMouseEvent) => {
     try {
       // Query the map as drawn (real viewport, pixel and style) so point symbols and the
       // scale-dependent rules hit the same way they render; BUFFER widens the click target.
+      // X/Y come from the clicked lng/lat, not the screen pixel: the bbox is EPSG:4326 but the
+      // screen is Web Mercator, so zoomed out the screen row is a different latitude.
       const canvas = map.getCanvas();
       const b = map.getBounds();
       if (!b) return;
@@ -2476,9 +2481,9 @@ const handleNCEDClick = useCallback(async (e: mapboxgl.MapMouseEvent) => {
         BBOX: `${b.getWest()},${b.getSouth()},${b.getEast()},${b.getNorth()}`,
         WIDTH: String(canvas.clientWidth),
         HEIGHT: String(canvas.clientHeight),
-        X: String(Math.round(e.point.x)),
-        Y: String(Math.round(e.point.y)),
-        BUFFER: '10',
+        X: String(Math.round(((e.lngLat.lng - b.getWest()) / (b.getEast() - b.getWest())) * canvas.clientWidth)),
+        Y: String(Math.round(((b.getNorth() - e.lngLat.lat) / (b.getNorth() - b.getSouth())) * canvas.clientHeight)),
+        BUFFER: cfg.buffer ?? '10',
         FEATURE_COUNT: '5',
       });
       const response = await fetchGeoserver(`${GEOSERVER_BASE_URL}/wms?${params.toString()}`);
@@ -2488,7 +2493,9 @@ const handleNCEDClick = useCallback(async (e: mapboxgl.MapMouseEvent) => {
       const f = (data?.features || [])[0];
       if (!f || !currentClickIdRef.current) return;
       const props = (f.properties || {}) as Record<string, any>;
-      const grouped = key === 'windSpeed' ? processWindSpeedProperties(props) : processDatasetProperties(cfg.title, props);
+      const grouped = key === 'windSpeed' ? processWindSpeedProperties(props)
+        : key === 'reapRuralAreaScreening' ? processReapScreeningProperties('Site Information', props)
+        : processDatasetProperties(cfg.title, props);
       if (!Object.keys(grouped).length) return;
       submitClickResult(currentClickIdRef.current, {
         key,

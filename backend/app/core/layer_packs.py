@@ -49,7 +49,7 @@ PACK_LAYER_COUNTS: Dict[str, int] = {
     FREE_PACK: 3,
     EXPLORER_PACK: 22,
     INFRASTRUCTURE_PACK: 29,
-    MARKET_INTELLIGENCE_PACK: 16,
+    MARKET_INTELLIGENCE_PACK: 17,
 }
 
 # Billing options, straight from the A3 Plan Matrix columns.
@@ -187,6 +187,7 @@ PACK_LAYER_KEYS: Dict[str, Tuple[str, ...]] = {
         "cejstEnergy",
         "persistentPovertyCounty",
         "opportunityZones",
+        "reapRuralAreaScreening",
         "csaBess",
         "csaDc",
         "csaSolar",
@@ -258,6 +259,7 @@ GEOSERVER_LAYER_PACK: Dict[str, str] = {
     "ec_lic_AdditionalSelectionCriteriaGeographicOption1": MARKET_INTELLIGENCE_PACK,
     "ec_lic_AdditionalSelectionCriteriaGeographicOption2": MARKET_INTELLIGENCE_PACK,
     "opportunity_zones": MARKET_INTELLIGENCE_PACK,
+    "usda_reap_ineligible": MARKET_INTELLIGENCE_PACK,
     "csa_bess": MARKET_INTELLIGENCE_PACK,
     "csa_dc": MARKET_INTELLIGENCE_PACK,
     "csa_solar": MARKET_INTELLIGENCE_PACK,

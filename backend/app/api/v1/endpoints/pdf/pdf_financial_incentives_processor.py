@@ -7,6 +7,8 @@ This processor handles the Financial Incentives section:
 And its subsections:
 15.1 - Low-Income Community Analysis
 15.2 - Energy Community Analysis
+15.3 - CDFI Opportunity Zones
+15.4 - REAP Rural Area Screening
 
 Replicates exact logic from reports.py with modular integration, 
 consistent fonts, and asterisk removal.
@@ -19,7 +21,7 @@ from typing import List, Optional, Any
 from io import BytesIO
 from reportlab.lib.units import inch
 from reportlab.lib.pagesizes import letter
-from reportlab.platypus import Flowable, KeepTogether, Paragraph, Spacer, Table, TableStyle, Image, PageBreakIfNotEmpty
+from reportlab.platypus import CondPageBreak, Flowable, KeepTogether, Paragraph, Spacer, Table, TableStyle, Image, PageBreakIfNotEmpty
 from reportlab.lib import colors
 from reportlab.lib.colors import HexColor
 from reportlab.lib.styles import ParagraphStyle
@@ -133,6 +135,48 @@ class FinancialIncentivesProcessor(BasePDFProcessor):
         except Exception as e:
             logger.error(f"Error decoding image: {e}")
             return None
+
+    def _reap_screening(self, reap: dict, screenshot: Optional[str]) -> List[Flowable]:
+        """Result, map, then the common REAP content (wording: app.services.reap_screening)."""
+        heading = Paragraph(self.add_numbered_subsection("REAP Rural Area Screening"), self.subsection_style)
+        heading._bookmark_key = f"subsection_{self.get_section_name()}_{self.subsection_counter}"
+        heading._bookmark_type = "subsection"
+
+        result_style = ParagraphStyle('ReapResult', parent=self.content_style, fontName='AvenirNext-Bold')
+        content = [heading, Spacer(1, 0.1*inch), Paragraph(f"{reap['label']} - {reap['title']}", result_style),
+                   Paragraph(reap['text'], self.content_style), Spacer(1, 0.1*inch)]
+
+        img_stream = self.decode_and_save_image(screenshot) if screenshot else None
+        if img_stream:
+            page_width = letter[0] - 1.5*inch
+            content.append(Image(img_stream, width=page_width, height=TARGET_HEIGHT * page_width / TARGET_WIDTH))
+            title = "REAP rural area screening for the proposed site"
+            figure_number = self.state_manager.add_figure("reap_screening", title, self.get_section_name())
+            caption = Paragraph(f"{figure_number}: {title}", self.styles['FigureCaption'])
+            caption._bookmark_key = "figure_reap_screening"
+            caption._bookmark_type = "figure"
+            content.append(caption)
+
+        item_heading = ParagraphStyle(
+            'ReapHeading', parent=self.content_style, fontName='AvenirNext-Bold', spaceBefore=4, spaceAfter=3,
+            keepWithNext=1,
+        )
+        for item in reap['content']:
+            if item.get('rows'):
+                content.append(CondPageBreak(3.4*inch))  # the whole table fits: keep it on one page
+                content += self.report_table(
+                    item['columns'], item['rows'], key="reap_grant_terms", title=item['heading'], widths=[2, 5],
+                )
+                continue
+            content.append(Paragraph(item['heading'], item_heading))
+            if item.get('text'):
+                content.append(Paragraph(item['text'], self.content_style))
+            for line in item.get('lines', []):
+                link = line.get('link')
+                linked = f' <link href="{link["url"]}" color="blue">{link["text"]}</link>' if link else ''
+                content.append(Paragraph(line['text'] + linked, self.content_style))
+            content += [Paragraph(b, self.bullet_style, bulletText='\u2022') for b in item.get('bullets', [])]
+        return content
 
     def process_section(self, section: Section) -> List[Flowable]:
         """Process Financial Incentives section with EXACT reports.py logic, cleaned fonts and no asterisks"""
@@ -397,6 +441,11 @@ class FinancialIncentivesProcessor(BasePDFProcessor):
             )
         
         financial_content.append(Paragraph(clean_asterisks(oz_conclusion), self.content_style))
+        
+        # SUBSECTION 4: REAP RURAL AREA SCREENING (absent from reports generated before it was added)
+        if section.reapScreeningData:
+            financial_content.append(PageBreakIfNotEmpty())
+            financial_content.extend(self._reap_screening(section.reapScreeningData, section.reapScreeningScreenshot))
         
         logger.info(f"=== FINANCIAL INCENTIVES COMPLETED - {len(financial_content)} content items ===")
         return financial_content 

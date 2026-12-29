@@ -5,6 +5,7 @@ Builds a narrative paragraph at the end of the report from already-available
 request data using the provided template, and inserts it before References.
 """
 
+from app.services.archaeological_site_analysis import _state_display_name
 from app.services.project_types import project_types
 import logging
 import re
@@ -210,6 +211,9 @@ class ObservationsRecommendationsProcessor(BasePDFProcessor):
         # Gather data with graceful fallbacks
         project_name = getattr(request, 'projectName', '') or 'Project'
         location = getattr(request, 'location', '') or 'location (unspecified)'
+        # "Jefferson, MO": names the site when the report has no executive summary or county sentiment.
+        location_parts = [part.strip() for part in location.split(',')]
+        location_county, location_state = location_parts[-2:] if len(location_parts) > 1 else ('', '')
         project_capacity = getattr(request, 'projectCapacity', None) or 'N/A'
         project_type = (getattr(request, 'projectType', None) or '').lower().strip()
         # Every technology of the project; a hybrid gets the bullets of each.
@@ -234,8 +238,8 @@ class ObservationsRecommendationsProcessor(BasePDFProcessor):
         # Fallback to state_code if energy_indicators method fails
         if state_name == 'the state':
             state_code = getattr(exec_data, 'state_code', None)
-            if state_code:
-                state_name = state_code
+            if state_code or location_state:
+                state_name = state_code or _state_display_name(location_state)
         
         op_cap = getattr(exec_data, 'operational_capacity', None) or {}
         total_capacity = op_cap.get("Installed Conventional and Non-Conventional Power Capacity(in MW)", 0)
@@ -250,6 +254,8 @@ class ObservationsRecommendationsProcessor(BasePDFProcessor):
         
         # Extract county name from county sentiment data (same logic as notebook)
         county_name = getattr(county_sentiment_data, 'county', None) or 'Unknown County'
+        if county_name == 'Unknown County':
+            county_name = location_county or county_name
 
         # Site Access summary
         site_sec = find_section(["site-access", "site", "access"])  # type: ignore
@@ -340,6 +346,7 @@ class ObservationsRecommendationsProcessor(BasePDFProcessor):
         # Financial Incentives
         financial_sec = find_section(["financial-incentives", "financial"])  # type: ignore
         financial_summary = self._build_financial_summary(financial_sec)
+        reap_summary = self._build_reap_summary(financial_sec)
 
         # Hurricanes
         hurricane_sec = find_section(["hurricanes", "hurricane-analysis"])  # type: ignore
@@ -389,7 +396,7 @@ class ObservationsRecommendationsProcessor(BasePDFProcessor):
             # Intro statements (now also bullets per requested style)
             # Build intro_p1
             project_name_bold = self._b(project_name)
-            county_name_bold = self._b(county_name)
+            county_name_bold = self._b(re.sub(r'\s+County$', '', county_name))  # the sentence adds "County"
             state_name_bold = self._b(state_name)
             project_capacity_bold = self._b(project_capacity) if project_capacity and project_capacity != 'N/A' else None
 
@@ -735,6 +742,7 @@ class ObservationsRecommendationsProcessor(BasePDFProcessor):
                     only_if(["soil-survey", "soil_survey"], soil_summary),
                     only_if(["zoning"], zoning_summary),
                     only_if(["financial-incentives", "financial_incentives"], financial_summary),
+                    reap_summary,
                     only_if(["hurricane"], hurricane_summary),
                 ])
                 logger.info("Added all remaining bullets successfully")
@@ -3833,7 +3841,7 @@ class ObservationsRecommendationsProcessor(BasePDFProcessor):
         
         incentives = getattr(financial_section, 'financialIncentivesData', None) or []
         if not incentives:
-            return "No financial incentive opportunities were identified for this site."
+            return "No tax incentive opportunities were identified for this site."
         
         # Check if the site qualifies for Energy Community incentives
         qualifies_energy_community = False
@@ -3964,6 +3972,39 @@ class ObservationsRecommendationsProcessor(BasePDFProcessor):
             summary += " These designations may not open up opportunities for financial incentives and tax credits to offset the cost of project development."
         
         return summary
+
+    def _build_reap_summary(self, financial_section: Any) -> str:
+        """Whether the location allows a REAP application; empty for reports made before REAP was added."""
+        screening = getattr(financial_section, 'reapScreeningData', None)
+        if not screening:
+            return ""
+        b = self._b
+        finding = {
+            "outside": (
+                f"the property {b('lies outside')} the USDA-mapped ineligible area. Based on its location, it "
+                f"{b('appears eligible to apply for the REAP program')}. Final eligibility also depends on the "
+                "applicant, land use, system type, energy use and project timing."
+            ),
+            "inside": (
+                f"the property {b('lies within')} the USDA-mapped ineligible area. Based on its location, it "
+                f"{b('does not appear eligible to apply for a REAP grant')}. Agricultural producers should ask USDA "
+                "whether the REAP guaranteed loan remains an option."
+            ),
+            "partial": (
+                f"the property {b('lies partially within')} the USDA-mapped ineligible area. It "
+                f"{b('may be eligible to apply for the REAP program')} if all project components are placed in the "
+                "portion outside that area. Written confirmation from USDA is recommended."
+            ),
+            "verify": (
+                f"the property is {b('at or near the boundary')} of the USDA-mapped ineligible area. Its eligibility "
+                f"to apply for the REAP program {b('must be verified with USDA Rural Development')}."
+            ),
+            "not_assessed": (
+                "USDA rural area data was unavailable for this location, so its eligibility to apply for the REAP "
+                f"program {b('could not be assessed')}."
+            ),
+        }[screening["status"]]
+        return f"The USDA Rural Energy for America Program (REAP) screening reports that {finding}"
 
     def _build_hurricane_summary(self, hurricane_section: Any) -> str:
         """Build hurricane analysis summary using notebook logic."""

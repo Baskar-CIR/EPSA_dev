@@ -568,6 +568,7 @@ class Section(BaseModel):
     ahjInfo: Optional[AHJInfo] = None  # Authority Having Jurisdiction info
     financialIncentivesData: Optional[List[FinancialIncentiveTableRow]] = None
     opportunityZonesData: Optional[Dict[str, Any]] = None  # CDFI Opportunity Zones data
+    reapScreeningData: Optional[Dict[str, Any]] = None  # REAP rural area screening (app.services.reap_screening)
     constraintMapData: Optional[ConstraintMapData] = None  # For Constraint Map Analysis section
     screenshot: Optional[Union[str, List[str]]] = None  # base64 encoded image(s) - can be single string or array for multiple AOIs
     # Nearby Power Plants data
@@ -588,6 +589,7 @@ class Section(BaseModel):
     lowIncomeScreenshot: Optional[str] = None  # Low-income community analysis screenshot
     energyCommunityScreenshot: Optional[str] = None  # Energy community analysis screenshot
     opportunityZonesScreenshot: Optional[str] = None  # CDFI Opportunity Zones screenshot
+    reapScreeningScreenshot: Optional[str] = None  # REAP rural area screening screenshot
     # Existing Datacenters data
     existingDatacentersData: Optional[Dict[str, Any]] = None
     existingDatacentersScreenshot: Optional[str] = None

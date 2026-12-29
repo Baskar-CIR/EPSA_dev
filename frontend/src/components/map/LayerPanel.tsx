@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { LandPlot, X, MapPinHouse, Waves, Bird, Zap, Mountain, Map, Factory, Trees, Flame, Wifi, HandCoins, Server, Sun, Turtle, BatteryCharging, Database, Pickaxe, Gem, Droplet, Wind } from 'lucide-react';
+import { LandPlot, X, MapPinHouse, Waves, Bird, Zap, Mountain, Map, Factory, Trees, Flame, Wifi, HandCoins, Server, Sun, Turtle, BatteryCharging, Database, Pickaxe, Gem, Droplet, Wind, Sprout } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -80,6 +80,7 @@ export const LayerPanel = ({ isOpen, onClose, map, layerStates: propLayerStates,
       'counties-layer',
       'naturalGasPipelines-layer',
       'opportunity-zones-data-layer',
+      'reap-rural-area-screening-layer',
       'national-risk-index-layer',
       'sentiment-analysis-layer',
       'state-wetland-coverage-layer'
@@ -1370,7 +1371,7 @@ export const LayerPanel = ({ isOpen, onClose, map, layerStates: propLayerStates,
                   <LayerInfoContent
                     title="Market Intelligence Pack"
                     legendItems={[]}
-                    dataSource="16 layers - Demand, risk, incentives and sentiment."
+                    dataSource="17 layers - Demand, risk, incentives and sentiment."
                   />
                 }
                 checked={false}
@@ -1717,6 +1718,22 @@ export const LayerPanel = ({ isOpen, onClose, map, layerStates: propLayerStates,
                 }
                 checked={layerStates.opportunityZones}
                 onCheckedChange={() => handleLayerToggle('opportunityZones')}
+              />)}
+
+              {(!isSearching || labelMatches("REAP Rural Area Screening")) && (
+              <LayerItem
+                icon={<Sprout className="w-4 h-4" />}
+                label="REAP Rural Area Screening"
+                tooltipText="Areas USDA maps as ineligible for OneRD programs, including the Rural Energy for America Program (REAP)."
+                popoverContent={
+                  <LayerInfoContent
+                    title="REAP Rural Area Screening"
+                    legendItems={[{ color: '#CC9900', label: 'USDA-mapped ineligible area' }]}
+                    dataSource="USDA Rural Development"
+                  />
+                }
+                checked={layerStates.reapRuralAreaScreening}
+                onCheckedChange={() => handleLayerToggle('reapRuralAreaScreening')}
               />)}
 
               {!isSearching && (

@@ -1950,6 +1950,8 @@ def build_report_request(
             )
             if isinstance(data, dict) and isinstance(data.get("opportunityZonesScreenshot"), str):
                 section_dict["opportunityZonesScreenshot"] = _resolve_screenshot_to_base64(data.get("opportunityZonesScreenshot"))
+            section_dict["reapScreeningData"] = data.get("reapScreening")
+            section_dict["reapScreeningScreenshot"] = _pick_screenshot(screenshots, "reap-screening")
         elif section_name == "hurricanes" and isinstance(data, dict):
             section_dict.update(_normalize_hurricane_payload(data))
         elif section_name == "permitting" and data is not None:
