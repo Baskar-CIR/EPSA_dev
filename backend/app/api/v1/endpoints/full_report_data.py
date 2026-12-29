@@ -1131,6 +1131,9 @@ async def generate_report_events(request: FullReportRequest, geojson: Dict[str, 
 
         # Helper to fetch split financial incentives datasets (LIC + EC + Opportunity Zones + REAP)
         async def fetch_financial_incentives_split():
+            # A synchronous query that can take seconds: in a thread, so it does not hold the event loop.
+            reap_task = asyncio.create_task(asyncio.to_thread(reap_screening.screen_site, geojson))
+
             try:
                 lic_resp = await geoprocessing.get_financial_incentives_report(
                     geoprocessing.FinancialIncentivesRequest(
@@ -1164,9 +1167,7 @@ async def generate_report_events(request: FullReportRequest, geojson: Dict[str, 
                 logger.warning(f"Opportunity Zones fetch failed: {e}")
                 oz_resp = { 'type': 'FeatureCollection', 'features': [] }
 
-            reap = reap_screening.screen_site(geojson)
-
-            return { 'lowIncome': lic_resp, 'energyCommunity': ec_resp, 'opportunityZones': oz_resp, **reap }
+            return { 'lowIncome': lic_resp, 'energyCommunity': ec_resp, 'opportunityZones': oz_resp, **await reap_task }
 
         # Process each priority group
         for priority in sorted(priority_groups.keys()):

@@ -107,6 +107,7 @@ def _project_details(report_json: dict, project_id: str) -> dict:
         return stored
     project_data = asyncio.run(DatabaseService.get_document("projects", project_id)) or {}
     location_raw = project_data.get("projectLocation", "")
+    county = state = None
     if isinstance(location_raw, dict):
         county = location_raw.get("county", "")
         state = location_raw.get("state_code", "")
@@ -116,6 +117,8 @@ def _project_details(report_json: dict, project_id: str) -> dict:
     return {
         "name": project_data.get("projectName", "Untitled Project"),
         "location": location,
+        "county": county or None,
+        "state_code": state or None,
         "project_type": project_data.get("projectType"),
     }
 
@@ -136,7 +139,7 @@ def _build_file(export_job: ReportExportJob, report_job: ReportJob) -> bytes:
         report_json = json.loads(file_bytes.decode("utf-8"))
         logger.info(f"Export job {export_job.id}: loaded from report.json (legacy)")
 
-    project = _project_details(report_json, project_id)
+    project = report_json["project"] = _project_details(report_json, project_id)
 
     # Company logo (if the user uploaded one) is stashed in storage keyed to
     # this export job, since the worker runs in a separate process.

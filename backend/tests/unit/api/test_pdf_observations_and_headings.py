@@ -138,20 +138,20 @@ def test_financial_summary_uses_qualification_and_census_tracts():
 EMPTY = {"type": "FeatureCollection", "features": []}
 
 
-def _bullets(location, sections=None):
+def _bullets(location, sections=None, project=None):
     from app.services.report_request_builder import build_report_request
     from tests.unit.pdf.helpers import make_state_manager, make_styles
 
     sections = {"financial_incentives": {"data": {"lowIncome": EMPTY}}, **(sections or {})}
     request = build_report_request(
-        {"project_id": "p", "project_type": "solar", "sections": sections}, "reap_sample", location)
+        {"project_id": "p", "project_type": "solar", "sections": sections, "project": project}, "reap_sample", location)
     processor = ObservationsRecommendationsProcessor(make_state_manager(), make_styles())
     processor.process_section(request)
     return [re.sub(r"<[^>]+>", "", b) for b in processor.template_bullets]
 
 
-def _location_sentence(location, sections=None):
-    return next(b for b in _bullets(location, sections) if "is located in" in b)
+def _location_sentence(location, sections=None, project=None):
+    return next(b for b in _bullets(location, sections, project) if "is located in" in b)
 
 
 @pytest.mark.parametrize("status, finding", [
@@ -185,13 +185,30 @@ def test_no_reap_point_for_a_report_made_before_reap():
 @pytest.mark.parametrize("location, expected", [
     ("Jefferson, MO", "Jefferson County, Missouri."),
     ("Jefferson County, MO", "Jefferson County, Missouri."),
-    ("High Ridge, Jefferson, MO", "Jefferson County, Missouri."),
-    ("Unknown County, Unknown State", "Unknown County, Unknown State."),  # drawn outside the US
+    ("Jefferson, Missouri", "Jefferson County, Missouri."),
+    ("San Juan, PR", "San Juan County, PR."),
+    # Free text: naming no place is better than naming the wrong one.
+    ("Jefferson County, Missouri, United States", "Unknown County, the state."),
+    ("123 Main St, Springfield, IL 62701", "Unknown County, the state."),
+    ("123 Main St, Springfield", "Unknown County, the state."),
+    ("London, UK", "Unknown County, the state."),
     ("-", "Unknown County, the state."),
     ("", "Unknown County, the state."),
 ])
 def test_location_comes_from_the_project_when_only_financial_incentives_is_selected(location, expected):
     assert _location_sentence(location) == f"The project titled reap_sample is located in {expected}"
+
+
+@pytest.mark.parametrize("location", [
+    "Jefferson County, Missouri, United States", "123 Main St, Springfield, IL 62701", "Springfield, IL", "-"])
+def test_looked_up_county_and_state_are_used_instead_of_the_location_text(location):
+    project = {"name": "reap_sample", "location": location, "county": "Sangamon", "state_code": "IL"}
+    assert _location_sentence(location, project=project).endswith("is located in Sangamon County, Illinois.")
+
+
+def test_site_outside_the_us_is_named_unknown():
+    project = {"county": "Unknown County", "state_code": "Unknown State"}
+    assert _location_sentence("-", project=project).endswith("is located in Unknown County, Unknown State.")
 
 
 def test_location_from_report_sections_still_wins_over_the_project_location():

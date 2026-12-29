@@ -1341,7 +1341,7 @@ def build_report_request(
 ) -> ReportRequest:
     """
     Convert stored report JSON to ReportRequest for PDF/DOCX generation.
-    report_json: { sections: {...}, screenshots: {...}, project_id, project_type }
+    report_json: { sections: {...}, screenshots: {...}, project_id, project_type, project: { county, state_code } }
     company_logo: optional base64/data-URL logo drawn on the cover page.
     """
     report_json = normalize_empty_strings_to_na(report_json)
@@ -2000,10 +2000,13 @@ def build_report_request(
                     logger.warning(f"Zoning fallback section build failed: {zoning_err}")
             sections.append(Section(sectionName=section_name, title=title, screenshot=screenshot))
 
+    project = report_json.get("project") or {}
     return ReportRequest(
         projectNo=scalar_blank_to_na(project_id),
         projectName=scalar_blank_to_na(project_name),
         location=scalar_blank_to_na(location),
+        county=project.get("county"),
+        stateCode=project.get("state_code"),
         projectType=scalar_blank_to_na(project_type),
         projectComponents=(
             report_json["project_components"]

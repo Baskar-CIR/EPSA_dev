@@ -5,7 +5,7 @@ Builds a narrative paragraph at the end of the report from already-available
 request data using the provided template, and inserts it before References.
 """
 
-from app.services.archaeological_site_analysis import _state_display_name
+from app.services.archaeological_site_analysis import _US_STATE_NAMES, _state_display_name
 from app.services.project_types import project_types
 import logging
 import re
@@ -26,6 +26,8 @@ except ImportError:
 from app.utils.narrative_format import format_distance_miles
 
 logger = logging.getLogger(__name__)
+
+US_STATES = {*_US_STATE_NAMES, *(name.upper() for name in _US_STATE_NAMES.values()), "PR", "VI", "GU", "AS", "MP"}
 
 
 class ObservationsRecommendationsProcessor(BasePDFProcessor):
@@ -211,9 +213,14 @@ class ObservationsRecommendationsProcessor(BasePDFProcessor):
         # Gather data with graceful fallbacks
         project_name = getattr(request, 'projectName', '') or 'Project'
         location = getattr(request, 'location', '') or 'location (unspecified)'
-        # "Jefferson, MO": names the site when the report has no executive summary or county sentiment.
-        location_parts = [part.strip() for part in location.split(',')]
-        location_county, location_state = location_parts[-2:] if len(location_parts) > 1 else ('', '')
+        # Names the site when the report has no executive summary or county sentiment.
+        location_county, location_state = getattr(request, 'county', None), getattr(request, 'stateCode', None)
+        if not (location_county and location_state):
+            # Reports saved without them have only the text. Read it when it is exactly "Jefferson, MO":
+            # an address or a country would name the wrong place.
+            parts = [part.strip() for part in location.split(',')]
+            is_county_and_state = len(parts) == 2 and parts[1].upper() in US_STATES
+            location_county, location_state = parts if is_county_and_state else ('', '')
         project_capacity = getattr(request, 'projectCapacity', None) or 'N/A'
         project_type = (getattr(request, 'projectType', None) or '').lower().strip()
         # Every technology of the project; a hybrid gets the bullets of each.

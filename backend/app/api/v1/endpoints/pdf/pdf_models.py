@@ -610,6 +610,8 @@ class ReportRequest(BaseModel):
     projectNo: str
     projectName: str
     location: str
+    county: Optional[str] = None  # the site's county and state, looked up on the map (location is display text)
+    stateCode: Optional[str] = None
     projectCapacity: Optional[str] = None  # e.g. "650 MWp / 500 MWac Solar"
     projectType: Optional[str] = None  # "solar", "bess", or "datacenter" (primary type)
     projectComponents: Optional[List[str]] = None  # hybrid: the other technologies, e.g. ["solar", "bess"]

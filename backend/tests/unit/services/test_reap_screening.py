@@ -72,7 +72,54 @@ def test_report_screens_the_parcel_boundary_even_when_a_buildable_area_exists():
 
     assert list(inspect.signature(reap.screen_site).parameters) == ["site"]
     source = inspect.getsource(full_report_data.generate_report_events)
-    assert "reap_screening.screen_site(geojson)" in source
+    assert "reap_screening.screen_site, geojson)" in source
+
+
+def test_screening_runs_beside_the_other_fetches_without_blocking_the_server():
+    import asyncio
+    import json
+    import threading
+    from unittest.mock import MagicMock
+
+    from app.api.v1.endpoints import full_report_data as frd
+
+    started, released, seen = threading.Event(), threading.Event(), {}
+
+    def slow_query(site):
+        started.set()
+        # Only the event loop sets this, so it stays unset if the query is holding the loop.
+        seen["loop_kept_running"] = released.wait(timeout=2)
+        return {"reapScreening": {"status": "outside"}, "reapAreas": _fc()}
+
+    async def low_income(_request):
+        for _ in range(100):
+            if started.is_set():
+                break
+            await asyncio.sleep(0.01)
+        seen["started_alongside"] = started.is_set()
+        released.set()
+        return _fc()
+
+    async def empty(_request):
+        return _fc()
+
+    async def financial_incentives():
+        request = frd.FullReportRequest(project_id="p", selected_sections=["financial-incentives"])
+        events = frd.generate_report_events(request, SITE, "KS", "Wyandotte", "solar", MagicMock())
+        try:
+            async for event in events:
+                payload = json.loads(event.split("data: ", 1)[1])
+                if "reapScreening" in json.dumps(payload):
+                    return payload
+        finally:
+            await events.aclose()
+
+    with patch.object(reap, "screen_site", slow_query), \
+            patch.object(frd.geoprocessing, "get_financial_incentives_report", low_income), \
+            patch.object(frd.geoprocessing, "get_energy_community_report", empty), \
+            patch.object(frd.geoprocessing, "get_opportunity_zones_report", empty):
+        assert asyncio.run(financial_incentives()) is not None
+    assert seen == {"loop_kept_running": True, "started_alongside": True}
 
 
 def test_partial_result_states_percentages_and_acres():
