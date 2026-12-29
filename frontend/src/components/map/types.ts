@@ -79,6 +79,7 @@ export interface LayerState {
   mineralResources: boolean;
   waterWells: boolean;
   windSpeed: boolean;
+  reapRuralAreaScreening: boolean;
 }
 
 export interface LayerItemProps {

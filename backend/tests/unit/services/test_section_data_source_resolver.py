@@ -59,6 +59,7 @@ EXPECTED_US_TABLES = {
     ("fema_nri_analysis", "nri"): "public.us_national_risk_index",
     ("financial_incentives", "energy_community"): "public.energy_community",
     ("financial_incentives", "opportunity_zones"): "public.opportunity_zones",
+    ("financial_incentives", "reap_ineligible"): "public.usda_reap_ineligible",
     ("financial_incentives", "ec_lic"): "public.ec_lic",
     ("permitting", "state_boundary"): "public.state_boundary",
     ("permitting", "permitting"): "public.permitting",

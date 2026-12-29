@@ -1,6 +1,9 @@
 """What generation prepares for the export: external images and print-ready Claude text."""
 
-from unittest.mock import patch
+import asyncio
+from unittest.mock import AsyncMock, patch
+
+import pytest
 
 from app.services import ai_report_writer, report_assembly
 
@@ -37,3 +40,15 @@ def test_pdf_ready_text_is_stored_with_its_template():
     assert ready["template_observations"] == ["t1"]
     assert ready["observations_pdf"] == [ai_report_writer.to_pdf_bold("<b>Site:</b> ok")]
     assert ready["project_overview_pdf"] == [ai_report_writer.to_pdf_bold("The <b>Bee</b> project.")]
+
+
+@pytest.mark.parametrize("saved, county, state", [
+    ({"county": "Sangamon", "state_code": "IL"}, "Sangamon", "IL"),
+    (None, "Sangamon", "IL"),  # nothing saved: the values the report was generated with
+    ("123 Main St, Springfield, IL 62701", None, None),  # free text was not looked up on the map
+])
+def test_project_details_keep_the_looked_up_county_and_state(saved, county, state):
+    read = AsyncMock(return_value={"projectName": "P", "projectLocation": saved})
+    with patch("app.services.fb_db_service.DatabaseService.get_document", read):
+        details = asyncio.run(report_assembly.project_details("p", "Sangamon", "IL"))
+    assert (details["county"], details["state_code"]) == (county, state)

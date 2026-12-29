@@ -109,9 +109,13 @@ async def project_details(project_id: str, county: Optional[str], state: Optiona
         location = ", ".join(p for p in (county, state) if p) or str(location_raw)
     else:
         location = str(location_raw or "") or ", ".join(p for p in (county, state) if p)
+        if location_raw:
+            county = state = None  # free text: it was split on commas, not looked up on the map
     return {
         "name": project.get("projectName") or project.get("name") or "Untitled Project",
         "location": location,
+        "county": county,
+        "state_code": state,
         "project_type": project.get("projectType"),
     }
 

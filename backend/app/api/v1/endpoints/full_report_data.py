@@ -26,6 +26,7 @@ from app.services.project_types import normalize_components, project_types
 from app.services.fb_db_service import DatabaseService
 from app.services.storage_access import require_project_access
 from app.services.cache_service import cache_service
+from app.services import reap_screening
 from google.cloud import firestore
 from app.api.v1.endpoints.iso_timeline_procedure import ISOTimelineRequest, get_iso_procedure_timeline
 
@@ -34,7 +35,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 # v5: DDR dataset tabs on real schemas, FAA tool verdict, quality of life, wind RC, hybrids.
-FULL_REPORT_CACHE_SCHEMA_VERSION = "v6_water_availability_ai_text"
+# v12: REAP rural area screening in financial incentives, on the parcel area.
+FULL_REPORT_CACHE_SCHEMA_VERSION = "v12_reap_program_overview"
 
 class FullReportRequest(BaseModel):
     project_id: str
@@ -1127,8 +1129,11 @@ async def generate_report_events(request: FullReportRequest, geojson: Dict[str, 
         event_queue = asyncio.Queue()
         background_tasks = set()
 
-        # Helper to fetch split financial incentives datasets (LIC + EC + Opportunity Zones)
+        # Helper to fetch split financial incentives datasets (LIC + EC + Opportunity Zones + REAP)
         async def fetch_financial_incentives_split():
+            # A synchronous query that can take seconds: in a thread, so it does not hold the event loop.
+            reap_task = asyncio.create_task(asyncio.to_thread(reap_screening.screen_site, geojson))
+
             try:
                 lic_resp = await geoprocessing.get_financial_incentives_report(
                     geoprocessing.FinancialIncentivesRequest(
@@ -1162,7 +1167,7 @@ async def generate_report_events(request: FullReportRequest, geojson: Dict[str, 
                 logger.warning(f"Opportunity Zones fetch failed: {e}")
                 oz_resp = { 'type': 'FeatureCollection', 'features': [] }
 
-            return { 'lowIncome': lic_resp, 'energyCommunity': ec_resp, 'opportunityZones': oz_resp }
+            return { 'lowIncome': lic_resp, 'energyCommunity': ec_resp, 'opportunityZones': oz_resp, **await reap_task }
 
         # Process each priority group
         for priority in sorted(priority_groups.keys()):

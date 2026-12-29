@@ -1,5 +1,5 @@
 import { GroupedProperties } from '../BasePopup';
-import { removeEmptyGroups } from '../popupUtils';
+import { createLink, removeEmptyGroups } from '../popupUtils';
 
 const SKIP = new Set(['geom', 'the_geom', 'geometry', 'bbox', 'id', 'admin1_code', 'src_attr']);
 const MAX_ROWS = 18;
@@ -36,6 +36,21 @@ export const processDatasetProperties = (title: string, properties: Record<strin
     Object.entries(attrs as Record<string, unknown>).forEach(([k, v]) => add(k, v));
   }
   return removeEmptyGroups({ [title]: rows });
+};
+
+export const REAP_POPUP_TITLE = 'REAP (Rural Energy for America Program)';
+const ONERD_URL = 'https://www.rd.usda.gov/onerdguarantee';
+
+/** USDA REAP screening: the dataset rows, with "OneRD" linked to USDA's program page and no retrieval date. */
+export const processReapScreeningProperties = (title: string, properties: Record<string, any>): GroupedProperties => {
+  const grouped = processDatasetProperties(title, properties);
+  const rows = grouped[title];
+  if (rows?.Description) {
+    rows.Description = rows.Description
+      .replace(/\s*Data retrieved \d{4}-\d{2}-\d{2}\.?/, '')
+      .replace('OneRD', createLink(ONERD_URL, 'OneRD'));
+  }
+  return grouped;
 };
 
 const RISK_CATEGORIES = ['I', 'II', 'III', 'IV'];

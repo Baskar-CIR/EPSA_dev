@@ -3,6 +3,7 @@ import { ShimmerEffect } from '../components/shimmer';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useReportStore } from '../../../stores/reportStore';
 import { useTabContext } from '../contexts/TabContext';
+import { ReapScreening } from '../components/ReapScreening';
 import { energyCommunityFillColor, energyCommunityStatusMessage } from '../utils/energyCommunityMapUtils';
 // Consumes split payload provided by backend stream: { lowIncome: FC, energyCommunity: FC }
 
@@ -18,7 +19,7 @@ interface Feature {
 export const FinancialIncentives: React.FC = () => {
   const sections = useReportStore((state) => state.reportData.sections);
   const screenshots = useReportStore((state) => state.reportData.screenshots) as Record<string, string>;
-  const [financialTab, setFinancialTab] = useState<"low-income" | "energy-community" | "opportunity-zones">("low-income");
+  const [financialTab, setFinancialTab] = useState<"low-income" | "energy-community" | "opportunity-zones" | "reap-screening">("low-income");
   const { setCurrentTab } = useTabContext();
 
   useEffect(() => {
@@ -61,7 +62,7 @@ export const FinancialIncentives: React.FC = () => {
   };
 
   const handleTabChange = (tab: string) => {
-    setFinancialTab(tab as "low-income" | "energy-community" | "opportunity-zones");
+    setFinancialTab(tab as "low-income" | "energy-community" | "opportunity-zones" | "reap-screening");
     setCurrentTab(tab);
   };
 
@@ -121,6 +122,7 @@ export const FinancialIncentives: React.FC = () => {
         <TabsTrigger value="low-income">Low-Income Community Analysis</TabsTrigger>
         <TabsTrigger value="energy-community">Energy Community Analysis</TabsTrigger>
         <TabsTrigger value="opportunity-zones">CDFI Opportunity Zones</TabsTrigger>
+        <TabsTrigger value="reap-screening">REAP Rural Area Screening</TabsTrigger>
       </TabsList>
 
       <TabsContent value="low-income" className="mt-4">
@@ -334,6 +336,10 @@ export const FinancialIncentives: React.FC = () => {
         </div>
         </div>
         </div>
+      </TabsContent>
+
+      <TabsContent value="reap-screening" className="mt-4">
+        <ReapScreening screening={fiData.reapScreening} screenshotUrl={screenshots?.['reap-screening']} />
       </TabsContent>
     </Tabs>
   </div>

@@ -1,5 +1,7 @@
+import re
 from types import SimpleNamespace
 
+import pytest
 from reportlab.platypus import CondPageBreak, KeepTogether, Paragraph, Spacer, Table
 from reportlab.lib.styles import getSampleStyleSheet
 
@@ -131,3 +133,89 @@ def test_financial_summary_uses_qualification_and_census_tracts():
     assert "qualifies for the New Markets Tax Credit" in text
     assert "may open up opportunities" in text
     assert "may not open up opportunities" not in text
+
+
+EMPTY = {"type": "FeatureCollection", "features": []}
+
+
+def _bullets(location, sections=None, project=None):
+    from app.services.report_request_builder import build_report_request
+    from tests.unit.pdf.helpers import make_state_manager, make_styles
+
+    sections = {"financial_incentives": {"data": {"lowIncome": EMPTY}}, **(sections or {})}
+    request = build_report_request(
+        {"project_id": "p", "project_type": "solar", "sections": sections, "project": project}, "reap_sample", location)
+    processor = ObservationsRecommendationsProcessor(make_state_manager(), make_styles())
+    processor.process_section(request)
+    return [re.sub(r"<[^>]+>", "", b) for b in processor.template_bullets]
+
+
+def _location_sentence(location, sections=None, project=None):
+    return next(b for b in _bullets(location, sections, project) if "is located in" in b)
+
+
+@pytest.mark.parametrize("status, finding", [
+    ("outside", "appears eligible to apply for the REAP program"),
+    ("inside", "does not appear eligible to apply for a REAP grant"),
+    ("partial", "may be eligible to apply for the REAP program if all project components are placed in the portion outside"),
+    ("verify", "eligibility to apply for the REAP program must be verified with USDA Rural Development"),
+    ("not_assessed", "eligibility to apply for the REAP program could not be assessed"),
+])
+def test_reap_result_follows_the_tax_incentives_as_its_own_point(status, finding):
+    from app.services.reap_screening import RESULTS, common_content
+
+    reap = {**RESULTS[status], "status": status, "content": common_content()}
+    energy = {"features": [{"type": "Feature", "geometry": None, "properties": {"layer_name": "Unlikely Qualifies"}}]}
+    data = {"lowIncome": EMPTY, "energyCommunity": energy, "reapScreening": reap}
+    tax, point = _bullets("Oldham, KY", {"financial_incentives": {"data": data}})[-2:]
+    assert tax.startswith("The financial analysis conducted through the IRS")
+    assert point.startswith("The USDA Rural Energy for America Program (REAP) screening reports that ")
+    assert finding in point
+
+
+def test_missing_tax_incentive_data_does_not_contradict_the_reap_point():
+    text = _processor()._build_financial_summary(SimpleNamespace(financialIncentivesData=[]))
+    assert text == "No tax incentive opportunities were identified for this site."
+
+
+def test_no_reap_point_for_a_report_made_before_reap():
+    assert not [b for b in _bullets("Oldham, KY") if "REAP" in b]
+
+
+@pytest.mark.parametrize("location, expected", [
+    ("Jefferson, MO", "Jefferson County, Missouri."),
+    ("Jefferson County, MO", "Jefferson County, Missouri."),
+    ("Jefferson, Missouri", "Jefferson County, Missouri."),
+    ("San Juan, PR", "San Juan County, PR."),
+    # Free text: naming no place is better than naming the wrong one.
+    ("Jefferson County, Missouri, United States", "Unknown County, the state."),
+    ("123 Main St, Springfield, IL 62701", "Unknown County, the state."),
+    ("123 Main St, Springfield", "Unknown County, the state."),
+    ("London, UK", "Unknown County, the state."),
+    ("-", "Unknown County, the state."),
+    ("", "Unknown County, the state."),
+])
+def test_location_comes_from_the_project_when_only_financial_incentives_is_selected(location, expected):
+    assert _location_sentence(location) == f"The project titled reap_sample is located in {expected}"
+
+
+@pytest.mark.parametrize("location", [
+    "Jefferson County, Missouri, United States", "123 Main St, Springfield, IL 62701", "Springfield, IL", "-"])
+def test_looked_up_county_and_state_are_used_instead_of_the_location_text(location):
+    project = {"name": "reap_sample", "location": location, "county": "Sangamon", "state_code": "IL"}
+    assert _location_sentence(location, project=project).endswith("is located in Sangamon County, Illinois.")
+
+
+def test_site_outside_the_us_is_named_unknown():
+    project = {"county": "Unknown County", "state_code": "Unknown State"}
+    assert _location_sentence("-", project=project).endswith("is located in Unknown County, Unknown State.")
+
+
+def test_location_from_report_sections_still_wins_over_the_project_location():
+    sections = {
+        "executive_summary": {"data": {
+            "state_code": "KS", "overview": "", "quick_facts": [], "power_mix": {}, "operational_capacity": {},
+            "energy_indicators": [["Demography", "Kansas"]]}},
+        "county_sentiment_analysis": {"data": {"county": "Wyandotte", "state": "KS"}},
+    }
+    assert _location_sentence("Jefferson, MO", sections).endswith("is located in Wyandotte County, Kansas.")

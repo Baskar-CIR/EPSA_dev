@@ -1924,10 +1924,12 @@ export async function generateReport(
           },
           tableData: opportunityZonesTableData,   // explicit table data used by PDF processor
         },
-        // Include all three screenshots
+        // Include all screenshots
         lowIncomeScreenshot: screenshots["low-income"],
         energyCommunityScreenshot: screenshots["energy-community"],
         opportunityZonesScreenshot: screenshots["opportunity-zones"],
+        reapScreeningData: sectionData?.data?.reapScreening,
+        reapScreeningScreenshot: screenshots["reap-screening"],
       });
     }
 

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ShimmerEffect } from '../components/shimmer';
 import { ScrollableTabs } from './ScrollableTabs';
 import { useTabContext } from '../contexts/TabContext';
+import { ReapScreening } from '../components/ReapScreening';
 import { energyCommunityFillColor, energyCommunityStatusMessage } from '../utils/energyCommunityMapUtils';
 
 interface Props {
@@ -37,6 +38,7 @@ export const FinancialIncentives: React.FC<Props> = ({ data, screenshots = {} })
     { id: 'low-income', label: 'Low-Income Community' },
     { id: 'energy-community', label: 'Energy Community' },
     { id: 'opportunity-zones', label: 'Opportunity Zones' },
+    { id: 'reap-screening', label: 'REAP Rural Area Screening' },
   ];
 
   const lowIncomeLayers = [
@@ -215,6 +217,10 @@ export const FinancialIncentives: React.FC<Props> = ({ data, screenshots = {} })
             </div>
           )}
         </div>
+      )}
+
+      {financialTab === 'reap-screening' && (
+        <ReapScreening screening={data.reapScreening} screenshotUrl={screenshots['reap-screening']} />
       )}
     </div>
   );

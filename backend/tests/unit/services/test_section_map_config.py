@@ -481,6 +481,7 @@ class TestLegendData:
             ("soil_survey", "farmland_classification"),
             ("financial_incentives", "low-income"),
             ("financial_incentives", "energy-community"),
+            ("financial_incentives", "reap-screening"),
             ("power_plants", None),
             ("gas_pipelines", None),
             ("existing_datacenters", None),

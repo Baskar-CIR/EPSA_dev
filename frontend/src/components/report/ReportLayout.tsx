@@ -3688,13 +3688,17 @@ function ReportLayoutInner({
               });
             }
           }
-        } else if (tabSection.tabConfig?.id === "opportunity-zones") {
+        } else if (
+          tabSection.tabConfig?.id === "opportunity-zones" ||
+          tabSection.tabConfig?.id === "reap-screening"
+        ) {
+          const isReap = tabSection.tabConfig.id === "reap-screening";
           // Get split financial incentives data
           const fiSection = reportSections["financial_incentives"];
           const fiData = fiSection?.data as any;
           if (fiData && !fiSection?.error) {
-            const ozFeatures = (fiData.opportunityZones?.features ||
-              []) as any[];
+            const ozFeatures = ((isReap ? fiData.reapAreas : fiData.opportunityZones)
+              ?.features || []) as any[];
             if (ozFeatures.length > 0) {
               // Process opportunity zones features with styling
               const processed = ozFeatures.map((f: any) => ({
@@ -3713,8 +3717,8 @@ function ReportLayoutInner({
                 data: { type: "FeatureCollection", features: processed },
               });
 
-              // Expose to bounds-fitting/screenshot path
-              features = processed;
+              // Expose to bounds-fitting/screenshot path (REAP areas can span a metro region: stay on the site)
+              if (!isReap) features = processed;
 
               mapInstance.addLayer({
                 id: "financial-incentives-fill",

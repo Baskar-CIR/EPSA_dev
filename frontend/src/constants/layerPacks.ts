@@ -116,6 +116,7 @@ export const PACK_LAYER_KEYS: Record<PackId, string[]> = {
     'cejstEnergy',
     'persistentPovertyCounty',
     'opportunityZones',
+    'reapRuralAreaScreening',
     'csaBess',
     'csaDc',
     'csaSolar',
@@ -204,6 +205,7 @@ export const LAYER_LABELS: Record<string, string> = {
   nationalRiskIndex: 'US National Risk Index',
   opportunityZones: 'Opportunity Zones',
   persistentPovertyCounty: 'Geographic Option 2 Persistent Poverty',
+  reapRuralAreaScreening: 'REAP Rural Area Screening',
   zoning: 'Zoning',
 };
 
