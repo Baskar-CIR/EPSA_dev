@@ -33,7 +33,7 @@ import hashlib
 import geopandas as gpd
 from shapely.geometry import shape
 from shapely.ops import unary_union
-from app.api.v1.electric_infra import electricinfra, fetch_interconnection_queue_data, fetch_electricity_price_data
+from app.api.v1.electric_infra import electricinfra, fetch_interconnection_queue_data, fetch_electricity_price_data, get_interconnection_procedures, interconnection_source
 from app.api.v1.powerplants import powerplantinfra
 from app.api.v1.datacenters import datacenterinfra, get_state_datacenter_count
 from app.api.v1.pipelines import pipelineinfra
@@ -156,6 +156,11 @@ class ElectricalInfraResponse(BaseModel):
     
     # Service territories (for all projects)
     service_territories: Dict[str, Any]
+
+    # Utility interconnection procedures; None when the lookup failed
+    interconnection_procedures: Optional[List[Dict[str, Any]]] = None
+    # "service_territory", "coverage_map" or "unidentified": how the site's utility was found
+    interconnection_source: Optional[str] = None
     
     # Small projects (< 10 MW AC)
     distribution_1mi: Optional[Dict[str, Any]] = None
@@ -2696,6 +2701,11 @@ async def electrical_infra(request: ElectricalInfraRequest, current_user=Depends
         raw_county = request.county_name or ""
         normalized_county = raw_county.lower().replace("county", "").strip()
         normalized_county = re.sub(r"[^\w\s]", "", normalized_county)
+        territories = None if infra.get("service_territories_failed") else infra["service_territories"]
+        interconnection_procedures = await asyncio.to_thread(
+            get_interconnection_procedures, request.state_code, territories, infra.get("coverage_utilities", {})
+        )
+
         # fetch interconnection queue entries for this normalized county & state
         interconnection_queue = fetch_interconnection_queue_data(
             state_code=request.state_code,
@@ -2737,6 +2747,8 @@ async def electrical_infra(request: ElectricalInfraRequest, current_user=Depends
         })
 
     response_data["interconnection_queue"] = interconnection_queue
+    response_data["interconnection_procedures"] = interconnection_procedures
+    response_data["interconnection_source"] = interconnection_source(territories, infra.get("coverage_utilities", {}))
     
     # Add electricity price data
     response_data["electricity_price_data"] = electricity_price_data

@@ -767,7 +767,46 @@ export interface ElectricityPriceData {
   }>;
 }
 
+export interface InterconnectionSource {
+  source_document?: string;
+  source_page?: number | string | null;
+  source_url?: string;
+}
+
+export interface InterconnectionStep extends InterconnectionSource {
+  order: number;
+  step: string;
+  actor?: string;
+  actor_inferred?: boolean;
+}
+
+export interface InterconnectionLevel extends InterconnectionSource {
+  level: string;
+  size_limit?: string | null;
+  review_days?: string | null;
+  fee?: string | null;
+}
+
+export interface InterconnectionProcedure {
+  contacts?: { type: string; detail: string }[];
+  /** Service territory name(s) that put this utility on the site. */
+  matched_territory?: string;
+  operator_id: string;
+  operator_name: string;
+  state: string;
+  summary_of_findings?: string | null;
+  process_flow?: InterconnectionStep[];
+  timeline?: InterconnectionLevel[];
+  small_generator_interconnection_framework?: string | null;
+  qualification_for_application?: string | null;
+  application_and_fees?: string | null;
+  pre_application_report?: string | null;
+  online_application_and_documentation?: string | null;
+}
+
 export interface ElectricalInfrastructureApiData {
+  interconnection_procedures?: InterconnectionProcedure[] | null;
+  interconnection_source?: 'service_territory' | 'coverage_map' | 'unidentified' | null;
   project_type: "small" | "large";
   capacity_mw_ac?: number;
   service_territories?: {

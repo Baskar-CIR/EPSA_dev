@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ShimmerEffect } from '../components/shimmer';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Legend } from '../components/Legend';
+import { InterconnectionProcedures } from '../components/InterconnectionProcedures';
 import { useReportStore } from '../../../stores/reportStore';
 import { useTabContext } from '../contexts/TabContext';
 import { ElectricalInfrastructureApiData } from '../types/reportSectionTypes';
@@ -105,7 +106,7 @@ export const ElectricalInfrastructure: React.FC = () => {
       <Tabs
         value={selectedInfraTab}
         onValueChange={(val: string) => {
-          const tab = val as 'service-territory'| 'electricity-price'| 'interconnection'| 'distribution' | 'transmission' | 'substations';
+          const tab = val as 'service-territory'| 'electricity-price'| 'interconnection'| 'distribution' | 'interconnection-procedure' | 'transmission' | 'substations';
           console.log("Tab value changed to:", tab);
           setSelectedInfraTab(tab);
           handleTabChange(tab);
@@ -113,7 +114,7 @@ export const ElectricalInfrastructure: React.FC = () => {
         className="space-y-4"
       >
         <div className="bg-muted p-2 rounded-lg">
-  <TabsList className="grid w-full grid-cols-6 items-stretch gap-1">
+  <TabsList className="grid w-full grid-cols-7 items-stretch gap-1">
     <TabsTrigger
       value="service-territory"
       className="!grid !h-full !p-0 place-items-center px-2 py-2 text-center text-xs transform -translate-y-1 leading-tight"
@@ -140,6 +141,13 @@ export const ElectricalInfrastructure: React.FC = () => {
       className="!grid !h-full !p-0 place-items-center px-2 py-2 text-center text-xs transform -translate-y-1 whitespace-pre-line leading-tight"
     >
       {"Distribution\nLines"}
+    </TabsTrigger>
+
+    <TabsTrigger
+      value="interconnection-procedure"
+      className="!grid !h-full !p-0 place-items-center px-2 py-2 text-center text-xs transform -translate-y-1 whitespace-pre-line leading-tight"
+    >
+      {"IC\nProcedure"}
     </TabsTrigger>
 
     <TabsTrigger
@@ -763,6 +771,13 @@ export const ElectricalInfrastructure: React.FC = () => {
           </div>
         </TabsContent>
       
+        <TabsContent value="interconnection-procedure">
+          <InterconnectionProcedures
+            procedures={electricalInfraData?.interconnection_procedures}
+            source={electricalInfraData?.interconnection_source}
+          />
+        </TabsContent>
+
         <TabsContent value="transmission">
           {/* wrap the whole panel */}
           <div className="space-y-4">

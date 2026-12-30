@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ScrollableTabs } from './ScrollableTabs';
 import { Legend } from '../components/Legend';
+import { InterconnectionProcedures } from '../components/InterconnectionProcedures';
 import { ElectricalInfrastructureApiData } from '../types/reportSectionTypes';
 import { useTabContext } from '../contexts/TabContext';
 
@@ -77,6 +78,7 @@ export const ElectricalInfrastructure: React.FC<ElectricalInfrastructureProps> =
     { id: 'electricity-price', label: 'Average Electricity Price' },
     { id: 'interconnection', label: 'Interconnection Queue' },
     { id: 'distribution', label: 'Distribution Lines' },
+    { id: 'interconnection-procedure', label: 'IC Procedure' },
     { id: 'transmission', label: 'Transmission Lines' },
     { id: 'substations', label: 'Substations' },
   ];
@@ -354,6 +356,13 @@ export const ElectricalInfrastructure: React.FC<ElectricalInfrastructureProps> =
             </div>
           )}
         </div>
+      )}
+
+      {activeTab === 'interconnection-procedure' && (
+        <InterconnectionProcedures
+          procedures={data?.interconnection_procedures}
+          source={data?.interconnection_source}
+        />
       )}
 
       {activeTab === 'distribution' && (

@@ -2,12 +2,14 @@
 Electrical Infrastructure PDF processor that replicates exact logic from reports.py
 """
 
+import html
 import io
 import logging
+import re
 from typing import List, Dict, Any, Optional
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
-from reportlab.platypus import Flowable, KeepTogether, Paragraph, Spacer, Table, TableStyle, Image, PageBreakIfNotEmpty
+from reportlab.platypus import Flowable, KeepTogether, Paragraph, Spacer, Table, TableStyle, Image, PageBreakIfNotEmpty, CondPageBreak
 from reportlab.lib import colors
 from reportlab.lib.colors import HexColor
 from reportlab.lib.styles import ParagraphStyle
@@ -20,11 +22,13 @@ try:
     from .pdf_models import Section
     from .pdf_numbering_manager import DocumentStateManager
     from .pdf_constants import TARGET_WIDTH, TARGET_HEIGHT
+    from .pdf_interconnection_figures import STEPS_PER_FIGURE, process_flow_drawing, review_levels_drawing
 except ImportError:
     from pdf_base_processor import BasePDFProcessor
     from pdf_models import Section
     from pdf_numbering_manager import DocumentStateManager
     from pdf_constants import TARGET_WIDTH, TARGET_HEIGHT
+    from pdf_interconnection_figures import STEPS_PER_FIGURE, process_flow_drawing, review_levels_drawing
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +62,40 @@ def _interconnection_service_type(iq: Dict[str, Any]) -> str:
         if a is not None and str(a).strip():
             return str(a).strip()
     return "-"
+
+
+# Section order follows the DDR "Interconnection Procedure" layout.
+_PROCEDURE_SECTIONS = (
+    ("Small Generator and Large Generator Interconnection Framework", ("small_generator_interconnection_framework",)),
+    ("Qualification for Application", ("qualification_for_application",)),
+    ("Application and Fees", ("application_and_fees",)),
+    ("Pre-Application, Online Application and Documentation",
+     ("pre_application_report", "online_application_and_documentation")),
+)
+_LEVEL_FEE = re.compile(r"^(Level [^:;]+): (\$[^;]+)$")
+_LINK = re.compile(r"^(?:\d+\.\s*)?(.+?), (https?://\S+?)\.?$")
+
+
+def _pdf_text(value) -> str:
+    """Database text made safe for a reportlab Paragraph; empty values read "Not stated"."""
+    text = "" if value is None else str(value).strip()
+    if not text:
+        return "Not stated"
+    return html.escape(text, quote=False).replace("\r\n", "\n").replace("\n", "<br/>")
+
+
+def _key_id(procedure: dict) -> str:
+    """The operator ID, safe for figure and table keys: the contents pages put these into link markup unescaped."""
+    return re.sub(r"[^A-Za-z0-9_]", "_", str(procedure.get("operator_id") or "operator"))
+
+
+def _capitalise(value) -> str:
+    """First letter upper-case, leaving units ("kVA"), e-mail addresses and links as written."""
+    text = str(value or "").strip()
+    first = text.split(" ", 1)[0]
+    if text[:1].islower() and first == first.lower() and "@" not in first and "://" not in first:
+        return text[0].upper() + text[1:]
+    return text
 
 
 class ElectricalInfrastructureProcessor(BasePDFProcessor):
@@ -168,6 +206,7 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
         infra_content.extend(self._process_interconnection_queue(section, electrical_data))
         infra_content.extend(self._process_electricity_price(section, electrical_data))
         infra_content.extend(self._process_distribution_lines(section, electrical_data))
+        infra_content.extend(self._process_interconnection_procedure(section, electrical_data))
         infra_content.extend(self._process_transmission_lines(section, electrical_data))
         infra_content.extend(self._process_substations(section, electrical_data))
         
@@ -279,6 +318,187 @@ class ElectricalInfrastructureProcessor(BasePDFProcessor):
         
         return st_content
     
+    def _process_interconnection_procedure(self, section: Section, electrical_data) -> List[Flowable]:
+        """Distribution Interconnection Procedure subsection, one block per matched utility."""
+        content: List[Flowable] = []
+        normal = self.styles['DefinitionParagraph']
+
+        title = self.add_numbered_subsection("Distribution Interconnection Procedure")
+        idx = self.subsection_counter
+        heading = Paragraph(title, self.subsection_style)
+        heading._bookmark_key = f"subsection_{self.get_section_name()}_{idx}"
+        heading._bookmark_type = "subsection"
+        content.extend([heading, Spacer(1, 0.15 * inch)])
+
+        status = getattr(electrical_data, "interconnection_status", None)
+        procedures = getattr(electrical_data, "interconnection_procedures", None)
+        if status == "error":
+            content.append(Paragraph("Interconnection procedure information could not be loaded for this report.", normal))
+            return content
+        if status == "not_generated" or procedures is None:
+            content.append(Paragraph("Interconnection procedure information was not generated for this report.", normal))
+            return content
+
+        source = getattr(electrical_data, "interconnection_source", None)
+        if source == "coverage_map":
+            content.append(Paragraph(
+                "The service territory data has no utility for this site, so the utility was identified from "
+                "the coverage map. Confirm it with the utility.", normal))
+            content.append(Spacer(1, 0.1 * inch))
+        if not procedures:
+            content.append(Paragraph(
+                "The utility serving this site could not be identified, so no interconnection procedure is shown."
+                if source == "unidentified"
+                else "No interconnection procedure is on file for the utility serving this site.", normal))
+            return content
+
+        if len(procedures) > 1:
+            content.append(Paragraph(
+                "The site's service territory overlaps more than one utility, so each one's procedure follows. "
+                "Confirm which utility applies before relying on it.", normal))
+            content.append(Spacer(1, 0.1 * inch))
+        for procedure in procedures:
+            content.extend(self._procedure_block(procedure))
+        return content
+
+    def _procedure_block(self, procedure: dict) -> List[Flowable]:
+        normal = self.styles['DefinitionParagraph']
+        operator = _pdf_text(procedure.get("operator_name"))
+        operator_id = _key_id(procedure)
+        heading_style = self.styles['RecommendationsTitle']
+        block: List[Flowable] = [
+            Paragraph(
+                f"Distribution Interconnection Procedure: {operator} ({_pdf_text(procedure.get('state'))})",
+                heading_style,
+            )
+        ]
+        block.append(Paragraph(
+            f"This section summarizes how {operator} reviews requests to connect generation and storage to its "
+            "distribution system: the application steps, who performs each one, review levels, timelines and fees. "
+            "The information is taken from the utility's published documents and should be confirmed with the "
+            "utility before relying on it.",
+            normal,
+        ))
+        block.extend(self._procedure_figures(procedure))
+
+        for title, keys in _PROCEDURE_SECTIONS:
+            room = 2.5 if "application_and_fees" in keys else 1.0  # keeps the fee table with its heading
+            block.extend([CondPageBreak(room * inch), Paragraph(title, heading_style)])
+            values = [str(procedure.get(key)).strip() for key in keys if str(procedure.get(key) or "").strip()]
+            if not values:
+                block.append(Paragraph("Not stated", normal))
+            for value in values:
+                block.extend(self._procedure_text(value, procedure))
+
+        contacts = procedure.get("contacts")
+        if contacts is not None:
+            block.extend([CondPageBreak(2.0 * inch), Paragraph("Mailing Address and Contacts", heading_style)])
+            if not contacts:
+                block.append(Paragraph("Not stated", normal))
+            else:
+                block.extend(self._procedure_table(
+                    f"interconnection_contacts_{operator_id}",
+                    f"Mailing Address and Contacts, {procedure.get('operator_name')}",
+                    ["Contact", "Details"],
+                    [[Paragraph(_pdf_text(c.get(k)), self.data_style) for k in ("type", "detail")] for c in contacts],
+                    [1.2, 5.3]))
+
+        block.extend([CondPageBreak(1.0 * inch), Paragraph("Summary of Findings", heading_style)])
+        findings = [line.strip() for line in str(procedure.get("summary_of_findings") or "").split("\n") if line.strip()]
+        block.extend([self._bullet(_pdf_text(_capitalise(f)), f) for f in findings]
+                     or [Paragraph("Not stated", normal)])
+        block.append(Spacer(1, 0.15 * inch))
+        return block
+
+    def _procedure_figures(self, procedure: dict) -> List[Flowable]:
+        """Swimlane process flow (in parts of ten steps) and the review level chart, each captioned."""
+        name = str(procedure.get("operator_name") or "Utility")
+        key = _key_id(procedure)
+        font, bold = self.data_style.fontName, self.header_style.fontName
+        figures = []
+        steps = procedure.get("process_flow") or []
+        parts = [steps[i:i + STEPS_PER_FIGURE] for i in range(0, len(steps), STEPS_PER_FIGURE)]
+        for n, part in enumerate(parts):
+            suffix = f" (part {n + 1} of {len(parts)})" if len(parts) > 1 else ""
+            drawing = process_flow_drawing(
+                part, font, bold, start=n * STEPS_PER_FIGURE)
+            figures.append((f"interconnection_flow_{key}_{n + 1}", f"Interconnection process {name}{suffix}", drawing))
+        levels = procedure.get("timeline") or []
+        chart = review_levels_drawing(levels, font, bold)
+        if chart:
+            figures.append((f"interconnection_levels_chart_{key}", f"Interconnection review levels {name}", chart))
+
+        content: List[Flowable] = []
+        for figure_id, title, drawing in figures:
+            number = self.state_manager.add_figure(figure_id, title, self.get_section_name())
+            caption = Paragraph(f"{number}: {_pdf_text(title)}", self.styles['FigureCaption'])
+            caption._bookmark_key = f"figure_{figure_id}"
+            caption._bookmark_type = "figure"
+            drawing.hAlign = "CENTER"
+            content.extend([Spacer(1, 0.15 * inch), KeepTogether([drawing, caption]), Spacer(1, 0.15 * inch)])
+        if levels and not chart:  # no number of days to draw: the levels would otherwise be lost
+            keys = ("level", "size_limit", "review_days", "fee")
+            content.extend(self._procedure_table(
+                f"interconnection_levels_{key}", f"Review Levels and Timelines, {name}",
+                ["Level", "Size limit", "Review timeline", "Application fee"],
+                [[Paragraph(_pdf_text(level.get(k)), self.data_style) for k in keys] for level in levels],
+                [1.3, 2.3, 1.7, 1.4]))
+        return content
+
+    def _bullet(self, markup: str, source: str) -> Paragraph:
+        """Bullet in the report's list style; text with a long URL is not justified."""
+        style = self.styles['RecommendationItem']
+        if "://" in source:
+            style = ParagraphStyle('ProcedureLinkItem', parent=style, alignment=TA_LEFT)
+        return Paragraph(markup, style, bulletText="\u2022")
+
+    def _procedure_text(self, value: str, procedure: dict) -> List[Flowable]:
+        """Lines become paragraphs; "Intro: a; b; c" becomes bullets and level fees a table."""
+        normal = self.styles['DefinitionParagraph']
+        content: List[Flowable] = []
+        for line in filter(None, (part.strip() for part in value.split("\n"))):
+            fees = [_LEVEL_FEE.match(item.strip()) for item in line.split("; ")]
+            if len(fees) > 1 and all(fees):
+                content.extend(self._procedure_table(
+                    f"interconnection_fees_{_key_id(procedure)}",
+                    f"Application Fees, {procedure.get('operator_name')}",
+                    ["Review level", "Application fee"],
+                    [[Paragraph(_pdf_text(g), self.data_style) for g in m.groups()] for m in fees],
+                    [2.0, 4.0]))
+                continue
+            if all(_LINK.match(item.strip()) for item in line.split("; ")):
+                continue  # the utility's list of web links is left out of reports
+            intro, colon, rest = line.partition(": ")
+            items = rest.split("; ")
+            if colon and len(items) > 2:
+                content.append(Paragraph(_pdf_text(intro) + ":", normal))
+                content.extend(self._bullet(_pdf_text(_capitalise(item)), item) for item in items)
+            elif "://" in line:
+                content.append(Paragraph(_pdf_text(line), ParagraphStyle('ProcedureLink', parent=normal, alignment=TA_LEFT)))
+            else:
+                content.append(Paragraph(_pdf_text(line), normal))
+        return content
+
+    def _procedure_table(self, key: str, title: str, headers: List[str], rows: list, widths: List[float]) -> List[Flowable]:
+        if not rows:
+            return [Paragraph(f"<b>{_pdf_text(title)}:</b> Not stated", self.styles['DefinitionParagraph'])]
+        data = [[Paragraph(h, self.header_style) for h in headers]] + rows
+        table = Table(data, colWidths=[w * inch for w in widths], repeatRows=1)
+        table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), HexColor('#0F9ED5')),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('TOPPADDING', (0, 0), (-1, -1), 4),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+            ('GRID', (0, 0), (-1, -1), 0.5, HexColor('#BFBFBF')),
+        ]))
+        number = self.state_manager.add_table(key, title, self.get_section_name())
+        caption = Paragraph(f"{number}: {_pdf_text(title)}", self.styles['TableCaption'])
+        caption._bookmark_key = f"table_{key}"
+        caption._bookmark_type = "table"
+        # A short table starts on a new page instead of splitting.
+        keep = [CondPageBreak((0.7 + 0.3 * len(rows)) * inch)] if len(rows) <= 8 else []
+        return keep + [caption, Spacer(1, 0.1 * inch), table, Spacer(1, 0.15 * inch)]
+
     def _process_distribution_lines(self, section: Section, electrical_data) -> List[Flowable]:
         """Process Distribution Lines subsection with EXACT reports.py logic"""
         dist_content = []

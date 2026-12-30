@@ -1900,6 +1900,17 @@ async def process_full_report_stream(request: FullReportRequest, db: Session, cu
                 except Exception as e:
                     logger.warning(f"Failed legacy BESS cache freshness check: {e}")
             
+            # Re-run when the cached electrical section has no interconnection procedures:
+            # the lookup failed, it was cached before they were matched to the site's utility, or it has a short utility name.
+            from app.api.v1.electric_infra import INTERCONNECTION_FULL_NAMES
+            electrical = (cached_data.get('results') or {}).get('electrical')
+            if (isinstance(electrical, dict) and 'error' not in electrical
+                    and (electrical.get('interconnection_procedures') is None
+                         or 'interconnection_source' not in electrical
+                         or any('matched_territory' not in p or p.get('contacts_format') != 2 or INTERCONNECTION_FULL_NAMES.get(p.get('operator_id'), p.get('operator_name'))
+                                != p.get('operator_name') for p in electrical['interconnection_procedures']))):
+                is_cache_valid = False
+
             if is_cache_valid:
                 using_cached_data = True
                 logger.info(f"Using cached data for project {request.project_id}")

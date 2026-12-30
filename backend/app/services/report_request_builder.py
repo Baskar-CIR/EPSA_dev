@@ -421,9 +421,20 @@ def _normalize_electrical_payload(data: Any) -> Optional[Dict[str, Any]]:
         if "feeder_id" in row and row.get("feeder_id") is not None:
             row["feeder_id"] = _to_str(row.get("feeder_id"))
 
+    procedures = src.get("interconnection_procedures")
+    if "interconnection_procedures" not in src:
+        procedure_status = "not_generated"  # saved before procedures were added
+    elif not isinstance(procedures, list):
+        procedure_status = "error"
+    else:
+        procedure_status = "ok"
+
     return {
         "county": county,
         "state": state,
+        "interconnection_procedures": procedures if isinstance(procedures, list) else None,
+        "interconnection_status": procedure_status,
+        "interconnection_source": src.get("interconnection_source"),
         "service_territories": service_territories or None,
         "electricity_price_data": electricity_price_data,
         "distribution_lines": distribution_lines or None,
