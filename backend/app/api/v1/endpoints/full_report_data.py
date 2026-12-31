@@ -1850,6 +1850,49 @@ async def _load_project_context(project_id: str, with_components: bool = False) 
         return geojson, state_code, county_name, project_type, components
     return geojson, state_code, county_name, project_type
 
+def _interconnection_cache_state(electrical: Any) -> str:
+    """
+    What a cached electrical section holds for the interconnection procedures:
+    "outdated" (saved before the current format), "lookup_failed" or "current".
+    """
+    from app.api.v1.electric_infra import INTERCONNECTION_FULL_NAMES
+
+    if not isinstance(electrical, dict) or 'error' in electrical:
+        return 'current'
+    if 'interconnection_procedures' not in electrical or 'interconnection_source' not in electrical:
+        return 'outdated'
+    procedures = electrical['interconnection_procedures']
+    if procedures is None:
+        return 'lookup_failed'
+    for p in procedures:
+        full_name = INTERCONNECTION_FULL_NAMES.get(p.get('operator_id'), p.get('operator_name'))
+        if 'matched_territory' not in p or p.get('contacts_format') != 2 or full_name != p.get('operator_name'):
+            return 'outdated'
+    return 'current'
+
+
+async def _retry_electrical_section(
+    project_id: str, state_code: str, county_name: str, cached_data: Dict[str, Any], cache_key: str
+) -> None:
+    """Fetch the electrical section again and keep it if the procedure lookup now works."""
+    from . import geoprocessing
+
+    try:
+        fresh = serialize_response(await geoprocessing.electrical_infra(geoprocessing.ElectricalInfraRequest(
+            project_id=project_id, state_code=state_code, county_name=county_name
+        )))
+    except Exception as e:
+        logger.warning(f"Could not refresh the cached electrical section for project {project_id}: {e}")
+        return
+    if fresh.get('interconnection_procedures') is None:
+        return
+
+    cached_data['results']['electrical'] = fresh
+    # Keep the report's original expiry; the other sections are as old as they were.
+    age = time.time() - (cached_data.get('cached_at') or time.time())
+    cache_service.set(cache_key, cached_data, ttl=max(60, int(24 * 60 * 60 - age)))
+
+
 async def process_full_report_stream(request: FullReportRequest, db: Session, current_user=None, org_id: Optional[str] = None):
     """Original streaming logic moved to separate function. org_id used for report doc ownership and queries."""
     try:
@@ -1900,15 +1943,9 @@ async def process_full_report_stream(request: FullReportRequest, db: Session, cu
                 except Exception as e:
                     logger.warning(f"Failed legacy BESS cache freshness check: {e}")
             
-            # Re-run when the cached electrical section has no interconnection procedures:
-            # the lookup failed, it was cached before they were matched to the site's utility, or it has a short utility name.
-            from app.api.v1.electric_infra import INTERCONNECTION_FULL_NAMES
+            # Cached before the procedures were saved in their current form: generate the report again.
             electrical = (cached_data.get('results') or {}).get('electrical')
-            if (isinstance(electrical, dict) and 'error' not in electrical
-                    and (electrical.get('interconnection_procedures') is None
-                         or 'interconnection_source' not in electrical
-                         or any('matched_territory' not in p or p.get('contacts_format') != 2 or INTERCONNECTION_FULL_NAMES.get(p.get('operator_id'), p.get('operator_name'))
-                                != p.get('operator_name') for p in electrical['interconnection_procedures']))):
+            if _interconnection_cache_state(electrical) == 'outdated':
                 is_cache_valid = False
 
             if is_cache_valid:
@@ -1929,10 +1966,17 @@ async def process_full_report_stream(request: FullReportRequest, db: Session, cu
                         logger.error(f"Error updating cache access tracking: {str(db_error)}")
                         pass
                 
-                # Stream cached data
-                results = cached_data.get('results', {}) or {}
                 # The cache holds every section of the project type; replay only the selected ones.
                 allowed = selected_backend_sections(request.selected_sections)
+                # A failed procedure lookup is retried on its own; the other sections stay cached.
+                if ((allowed is None or 'electrical' in allowed)
+                        and _interconnection_cache_state(electrical) == 'lookup_failed'):
+                    await _retry_electrical_section(
+                        request.project_id, state_code, county_name, cached_data, cache_key
+                    )
+
+                # Stream cached data
+                results = cached_data.get('results', {}) or {}
                 if allowed is not None:
                     names = list(results)
                     results = {k: v for k, v in results.items()
