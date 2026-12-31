@@ -44,6 +44,8 @@ def us_section_data_sources() -> Dict[str, SectionDataSourceConfig]:
                 "service_territory": "public.electric_retail_service_territory",
                 "eia_prices": "public.eia_monthly_average_electricity_price",
                 "interconnection_queue": "public.transmission_interconnection_queue",
+                "interconnection_procedure": "public.distribution_interconnection_procedure",
+                "utility_coverage": "public.utility_coverage",
             }
         ),
         "iso_procedure_timeline": SectionDataSourceConfig(

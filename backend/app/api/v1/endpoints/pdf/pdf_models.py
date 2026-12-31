@@ -493,6 +493,9 @@ class ElectricalInfrastructureData(BaseModel):
     # Kept as Dict for backward compatibility with stored report JSON.
     electricity_price_data: Optional[Dict[str, Any]] = None
     interconnection_queue: Optional[List[Dict[str, Any]]] = None
+    interconnection_procedures: Optional[List[Dict[str, Any]]] = None
+    interconnection_status: Optional[str] = None  # "ok", "error" or "not_generated"
+    interconnection_source: Optional[str] = None  # "service_territory", "coverage_map" or "unidentified"
     distribution_lines: Optional[List[DistributionLineTableRow]] = None
     transmission_lines: Optional[List[TransmissionLineTableRow]] = None
     substations: Optional[List[SubstationTableRow]] = None

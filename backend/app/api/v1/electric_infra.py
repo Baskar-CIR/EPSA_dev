@@ -1,9 +1,10 @@
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError, DatabaseError, DisconnectionError
 from app.core.database import get_db
 from app.services.section_data_source_resolver import section_data_source_resolver
 import logging
+import re
 from contextlib import contextmanager
 import time
 import psycopg2
@@ -693,6 +694,322 @@ def get_service_territories(boundary_wkb_hex: str) -> Dict[str, Any]:
         logger.error(f"Error in get_service_territories: {e}")
         raise DataProcessingError(f"Failed to process service territories: {e}")
 
+def _blank_to_none(value: Any) -> Any:
+    """Blank strings read as missing, so the report says "Not stated" instead of "NA"."""
+    if isinstance(value, str):
+        return value if value.strip() else None
+    if isinstance(value, dict):
+        return {k: _blank_to_none(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_blank_to_none(v) for v in value]
+    return value
+
+# The procedure table stores these utilities by their short names; reports show the full name.
+INTERCONNECTION_FULL_NAMES = {
+    "comed_il": "Commonwealth Edison",
+    "con_edison_ny": "Consolidated Edison",
+    "nyseg_and_rg_e_ny": "New York State Electric & Gas and Rochester Gas and Electric",
+    "pepco_md": "Potomac Electric Power Company",
+    "pepco_dc": "Potomac Electric Power Company",
+    "dte_mi": "DTE Energy",
+    "cmp_me": "Central Maine Power",
+}
+
+
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_PHONE = re.compile(
+    r"(?<!\d)(?:1[-. ])?(?:\(\d{3}\)\s?|\d{3}[-. ])\d{3}[-. ]\d{4}(?:\s*ext\.?\s*\d+)?"
+)
+# A line with any of these is contact text, not application text.
+_CONTACT_LINE = (_EMAIL, _PHONE, re.compile(r"P\.?O\.? Box|\b[A-Z]{2} \d{5}\b|[Mm]ailing address"))
+# Where a postal address ends: state, ZIP and any "Attn" that follows it.
+_ADDRESS_END = re.compile(r"\b(?:[A-Z]{2}|Virginia)\s+\d{5}(?:-\d+)?(?:,\s*Attn:?[^.;]*)?")
+# The wording that leads into an address. The colon after "Attn" or "Attention" is part of it.
+_ADDRESS_LEAD = re.compile(
+    r"(?:(?<![Aa]ttn)(?<![Aa]ttention)(?<!ATTN):|\bto(?: the)?\b:?|\bat\b|\b[Aa]ddress\b:?|\blists\b)\s+"
+)
+
+
+def _bare_contacts(lines: List[str]) -> List[Dict[str, str]]:
+    """The e-mail addresses, numbers and postal addresses in the lines, with no wording around them."""
+    found: Dict[str, List[str]] = {"Email": [], "Phone": [], "Fax": [], "Mail": []}
+    for line in lines:
+        found["Email"].extend(_EMAIL.findall(line))
+        for match in _PHONE.finditer(line):
+            is_fax = "fax" in line[max(0, match.start() - 8):match.start()].lower()
+            found["Fax" if is_fax else "Phone"].append(match.group().strip())
+        for part in line.split(";"):
+            end = _ADDRESS_END.search(part)
+            if end:
+                address = part[:end.end()]
+                leads = list(_ADDRESS_LEAD.finditer(address[:end.start()]))
+                address = address[leads[-1].end() if leads else 0:]
+                found["Mail"].append(re.sub(r"^\W*(?:mail\b\W*)?", "", address, flags=re.IGNORECASE).strip())
+
+    contacts = []
+    for kind, values in found.items():
+        kept: List[str] = []
+        for value in sorted(values, key=len, reverse=True):  # a shorter copy of one already kept is dropped
+            if not any(value.lower() in other.lower() for other in kept):
+                kept.append(value)
+        for value in values:
+            if value in kept:  # first mention order, once each
+                kept.remove(value)
+                contacts.append({"type": kind, "detail": value})
+    return contacts
+
+
+def _split_contacts(procedure: Dict[str, Any]) -> None:
+    """
+    Move mailing address, phone and e-mail lines out of the application text, and list
+    only the addresses and numbers in `contacts`, so reports can show them as a table.
+    """
+    lines: List[str] = []
+    for field in ("pre_application_report", "online_application_and_documentation"):
+        kept = []
+        for line in str(procedure.get(field) or "").split("\n"):
+            (lines if any(pattern.search(line) for pattern in _CONTACT_LINE) else kept).append(line)
+        procedure[field] = "\n".join(kept).strip() or None
+    procedure["contacts"] = _bare_contacts(lines)
+    procedure["contacts_format"] = 2  # cached reports without this still carry the full wording
+
+
+# operator_id -> the names its utility has in the retail service territory table. That table's
+# state column is the utility's head office, not where it serves, so only names are compared.
+INTERCONNECTION_TERRITORIES = {
+    "garkane_energy_az": ("GARKANE ENERGY COOP, INC",),
+    "los_angeles_department_of_water_and_power_ca": ("LOS ANGELES DEPARTMENT OF WATER & POWER",),
+    "pacific_gas_electric_ca": ("PACIFIC GAS & ELECTRIC CO.",),
+    "san_diego_gas_electric_ca": ("SAN DIEGO GAS & ELECTRIC CO",),
+    "southern_california_edison_ca": ("SOUTHERN CALIFORNIA EDISON CO",),
+    "xcel_energy_co": ("PUBLIC SERVICE CO OF COLORADO",),
+    "eversource_ct": ("CONNECTICUT LIGHT & POWER CO",),
+    "united_illuminating_ct": ("UNITED ILLUMINATING CO",),
+    "pepco_dc": ("POTOMAC ELECTRIC POWER CO",),
+    "delmarva_power_de": ("DELMARVA POWER",),
+    "georgia_power_ga": ("GEORGIA POWER CO",),
+    "hawaiian_electric_hi": ("HAWAIIAN ELECTRIC CO INC", "HAWAII ELECTRIC LIGHT CO INC", "MAUI ELECTRIC CO LTD"),
+    "avista_id": ("AVISTA CORP",),
+    "comed_il": ("COMMONWEALTH EDISON CO",),
+    "eversource_ma": ("NSTAR ELECTRIC COMPANY",),
+    "national_grid_ma": ("MASSACHUSETTS ELECTRIC CO", "NANTUCKET ELECTRIC CO"),
+    "unitil_ma": ("FITCHBURG GAS & ELEC LIGHT CO",),
+    "baltimore_gas_electric_md": ("BALTIMORE GAS & ELECTRIC CO",),
+    "choptank_electric_cooperative_md": ("CHOPTANK ELECTRIC COOPERATIVE, INC",),
+    "delmarva_power_md": ("DELMARVA POWER",),
+    "pepco_md": ("POTOMAC ELECTRIC POWER CO",),
+    "potomac_edison_md": ("THE POTOMAC EDISON COMPANY",),
+    "southern_maryland_electric_cooperative_md": ("SOUTHERN MARYLAND ELEC COOP INC",),
+    "cmp_me": ("CENTRAL MAINE POWER CO",),
+    "versant_power_me": ("VERSANT POWER",),
+    "consumers_energy_mi": ("CONSUMERS ENERGY CO",),
+    "dte_mi": ("DTE ELECTRIC COMPANY",),
+    "xcel_energy_mi": ("NORTHERN STATES POWER CO", "NORTHERN STATES POWER CO - MINNESOTA"),
+    "xcel_energy_mn": ("NORTHERN STATES POWER CO", "NORTHERN STATES POWER CO - MINNESOTA"),
+    "dominion_energy_nc": ("VIRGINIA ELECTRIC & POWER CO",),
+    "xcel_energy_nd": ("NORTHERN STATES POWER CO", "NORTHERN STATES POWER CO - MINNESOTA"),
+    "eversource_nh": ("PUBLIC SERVICE CO OF NH",),
+    "liberty_utilities_nh": ("LIBERTY UTILITIES (GRANITE STATE ELECTRI",),
+    "new_hampshire_electric_co_op_nh": ("NEW HAMPSHIRE ELEC COOP INC",),
+    "atlantic_city_electric_nj": ("ATLANTIC CITY ELECTRIC CO",),
+    "jersey_central_power_light_nj": ("JERSEY CENTRAL POWER & LT CO",),
+    "public_service_electric_gas_company_nj": ("PUBLIC SERVICE ELEC & GAS CO",),
+    "xcel_energy_nm": ("SOUTHWESTERN PUBLIC SERVICE CO",),
+    "nv_energy_nv": ("NEVADA POWER CO", "SIERRA PACIFIC POWER CO"),
+    "central_hudson_gas_electric_ny": ("CENTRAL HUDSON GAS & ELEC CORP",),
+    "con_edison_ny": ("CONSOLIDATED EDISON CO-NY INC",),
+    "national_grid_ny": ("NIAGARA MOHAWK POWER CORP.",),
+    "nyseg_and_rg_e_ny": ("NEW YORK STATE ELEC & GAS CORP", "ROCHESTER GAS & ELECTRIC CORP"),
+    "orange_rockland_electric_company_ny": ("ORANGE & ROCKLAND UTILS INC",),
+    "pseg_long_island_ny": ("LONG ISLAND POWER AUTHORITY",),
+    "idaho_power_or": ("IDAHO POWER CO",),
+    "pacific_power_or": ("PACIFICORP",),
+    "portland_general_electric_or": ("PORTLAND GENERAL ELECTRIC CO",),
+    "luma_pr": ("PUERTO RICO ELECTRIC PWR AUTHORITY",),
+    "rhode_island_energy_ri": ("THE NARRAGANSETT ELECTRIC CO",),
+    "xcel_energy_sd": ("NORTHERN STATES POWER CO", "NORTHERN STATES POWER CO - MINNESOTA"),
+    "xcel_energy_tx": ("SOUTHWESTERN PUBLIC SERVICE CO",),
+    "garkane_energy_ut": ("GARKANE ENERGY COOP, INC",),
+    "dominion_energy_va": ("VIRGINIA ELECTRIC & POWER CO",),
+    "burlington_electric_vt": ("CITY OF BURLINGTON ELECTRIC - (VT)",),
+    "green_mountain_power_vt": ("GREEN MOUNTAIN POWER CORP",),
+    "avista_wa": ("AVISTA CORP",),
+    "puget_sound_energy_wa": ("PUGET SOUND ENERGY INC",),
+    "xcel_energy_wi": ("NORTHERN STATES POWER CO", "NORTHERN STATES POWER CO - MINNESOTA"),
+}
+
+
+# operator_id -> its utility's spellings on the coverage map (public.utility_coverage).
+COVERAGE_NAMES = {
+    "los_angeles_department_of_water_and_power_ca": ("LADWP", "Los Angeles Department of Water & Power"),
+    "pacific_gas_electric_ca": ("Pacific Gas & Electric Company",),
+    "san_diego_gas_electric_ca": ("San Diego Gas & Electric",),
+    "southern_california_edison_ca": ("Southern California Edison",),
+    "xcel_energy_co": ("Xcel_energy",),
+    "eversource_ct": ("Eversource",),
+    "united_illuminating_ct": ("AvanGrid",),
+    "pepco_dc": ("Exelon(PEPCO,DPL,ACE)",),
+    "delmarva_power_de": ("Exelon Energy(DPL,PEPCO,ACE)",),
+    "hawaiian_electric_hi": ("Hawaiian Electric",),
+    "comed_il": ("COMMONWEALTH EDISON CO",),
+    "eversource_ma": ("Eversource",),
+    "unitil_ma": ("Unitil",),
+    "baltimore_gas_electric_md": ("BGE",),
+    "delmarva_power_md": ("Exelon(DPL,PEPCO,ACE)",),
+    "pepco_md": ("Exelon(DPL,PEPCO,ACE)",),
+    "southern_maryland_electric_cooperative_md": ("SMECO",),
+    "cmp_me": ("Central Maine Power Co.",),
+    "dte_mi": ("DTE Electric Company",),
+    "xcel_energy_mn": ("Xcel_Energy",),
+    "eversource_nh": ("Eversource",),
+    "liberty_utilities_nh": ("Liberty Utilities",),
+    "jersey_central_power_light_nj": ("Jersey Central Power & Light",),
+    "public_service_electric_gas_company_nj": ("Public Service Electric & Gas Co.",),
+    "central_hudson_gas_electric_ny": ("Central Hudson Gas and Electric",),
+    "con_edison_ny": ("Con Edision",),
+    "national_grid_ny": ("National Grid",),
+    "nyseg_and_rg_e_ny": ("NYSEG & RG&E",),
+    "orange_rockland_electric_company_ny": ("Orange & Rockland Electric",),
+    "portland_general_electric_or": ("Portland Gas Electric",),
+    "luma_pr": ("LUMA",),
+    "rhode_island_energy_ri": ("Rhode Island Energy",),
+    "burlington_electric_vt": ("Burlington_Electirc",),
+    "green_mountain_power_vt": ("Green Mountain Power",),
+    "puget_sound_energy_wa": ("Puget Sound Energy",),
+}
+
+# Federal wholesale suppliers in the territory table. They do not connect distributed generation,
+# so a site covered only by them still has no utility.
+_WHOLESALE_SUPPLIERS = ("WAPA", "BONNEVILLE", "TENNESSEE VALLEY")
+
+
+def _retail_territories(service_territories: Dict[str, Any]) -> Dict[str, float]:
+    """Upper-cased utility name -> share of the site, for each retail utility that covers it."""
+    covered: Dict[str, float] = {}
+    for feature in service_territories.get("features") or []:
+        properties = feature.get("properties") or {}
+        name = str(properties.get("service_territory_name") or "").strip().upper()
+        if name and not name.startswith(_WHOLESALE_SUPPLIERS):
+            covered[name] = max(covered.get(name, 0), float(properties.get("coverage_percent") or 0))
+    return covered
+
+
+def get_coverage_utilities(boundary_wkb_hex: str) -> Dict[str, float]:
+    """Utility name -> share of the site, from the Distribution Network Coverage map."""
+    coverage_table = section_data_source_resolver.get_table_sync("US", "electrical", "utility_coverage")
+    sql = text(f"""
+    WITH aoi AS (SELECT ST_SetSRID(ST_GeomFromWKB(decode(:wkb, 'hex')), 4326) AS geom)
+    SELECT u.name,
+           SUM(ST_Area(ST_Intersection(ST_MakeValid(u.geometry), aoi.geom))
+               / NULLIF(ST_Area(aoi.geom), 0) * 100) AS percent
+    FROM {coverage_table} u
+    JOIN aoi ON u.geometry && aoi.geom AND ST_Intersects(ST_MakeValid(u.geometry), aoi.geom)
+    GROUP BY u.name
+    """)
+    with get_db_connection_with_retry() as conn:
+        rows = conn.execute(sql, {"wkb": boundary_wkb_hex}).mappings().all()
+    return {row["name"]: float(row["percent"] or 0) for row in rows if row["name"]}
+
+
+def find_coverage_utilities(
+    service_territories: Dict[str, Any], boundary_wkb_hex: str
+) -> Optional[Dict[str, float]]:
+    """The coverage map fallback: queried only when no territory has a utility. None if it failed."""
+    if _retail_territories(service_territories):
+        return {}
+    try:
+        return get_coverage_utilities(boundary_wkb_hex)
+    except Exception as e:
+        logger.error(f"Error in get_coverage_utilities: {e}")
+        return None
+
+
+def interconnection_source(
+    service_territories: Optional[Dict[str, Any]], coverage_utilities: Optional[Dict[str, float]]
+) -> Optional[str]:
+    """Where the site's utility came from; None if a lookup needed for it failed."""
+    if service_territories is None:
+        return None
+    if _retail_territories(service_territories):
+        return "service_territory"
+    if coverage_utilities is None:
+        return None
+    return "coverage_map" if coverage_utilities else "unidentified"
+
+
+def _serving_the_site(
+    procedures: List[Dict[str, Any]], covered: Dict[str, float], names_by_operator: Dict[str, tuple], source: str
+) -> List[Dict[str, Any]]:
+    """The procedures of utilities found on the site, the one covering the largest share first."""
+    covered = {name.upper(): share for name, share in covered.items()}
+    matched = []
+    for procedure in procedures:
+        names = [n for n in names_by_operator.get(procedure.get("operator_id"), ()) if n.upper() in covered]
+        if names:
+            procedure["matched_territory"] = "; ".join(names)
+            procedure["matched_by"] = source
+            matched.append((sum(covered[n.upper()] for n in names), procedure))
+    return [procedure for _, procedure in sorted(matched, key=lambda item: -item[0])]
+
+
+def get_interconnection_procedures(
+    state_code: str,
+    service_territories: Optional[Dict[str, Any]],
+    coverage_utilities: Optional[Dict[str, float]] = {},
+) -> Optional[List[Dict[str, Any]]]:
+    """
+    Distribution interconnection procedures of the utility that serves the project site.
+
+    The table has no geometry, so rows are picked by the project's state and then matched by
+    name to the service territories that intersect the site.
+
+    Args:
+        state_code: State of the project site, e.g. "IL"
+        service_territories: Result of get_service_territories, or None if that lookup failed
+        coverage_utilities: Result of find_coverage_utilities; used only when no territory has a utility
+
+    Returns:
+        One entry per matched utility, the one covering most of the site first. An empty list
+        means none is on file for the utility serving the site; None means a lookup failed.
+    """
+    project_state = (state_code or "").strip().upper()
+    if not project_state:
+        return []
+    source = interconnection_source(service_territories, coverage_utilities)
+    if source is None:
+        return None
+    if source == "coverage_map":
+        covered, names_by_operator = coverage_utilities, COVERAGE_NAMES
+    else:
+        covered, names_by_operator = _retail_territories(service_territories), INTERCONNECTION_TERRITORIES
+
+    try:
+        procedure_table = section_data_source_resolver.get_table_sync(
+            "US", "electrical", "interconnection_procedure"
+        )
+        sql = text(f"""
+        SELECT operator_id, operator_name, state, summary_of_findings,
+               process_flow, timeline, small_generator_interconnection_framework,
+               qualification_for_application, application_and_fees, pre_application_report,
+               online_application_and_documentation
+        FROM {procedure_table}
+        WHERE state = :state
+        ORDER BY operator_name
+        """)
+        with get_db_connection_with_retry() as conn:
+            rows = conn.execute(sql, {"state": project_state}).mappings().all()
+        procedures = [_blank_to_none(dict(row)) for row in rows]
+        for procedure in procedures:
+            full_name = INTERCONNECTION_FULL_NAMES.get(procedure.get("operator_id"))
+            if full_name:
+                procedure["operator_name"] = full_name
+            _split_contacts(procedure)
+        return _serving_the_site(procedures, covered, names_by_operator, source)
+
+    except Exception as e:
+        logger.error(f"Error in get_interconnection_procedures: {e}")
+        return None
+
 def _fetch_infrastructure_parallel(infrastructure_type: str, boundary_wkb_hex: str, center_lat: float, center_lng: float, *args) -> Dict[str, Any]:
     """
     Helper function to fetch infrastructure data in parallel threads.
@@ -928,12 +1245,20 @@ def electricinfra(
     except Exception as e:
         logger.warning(f"Failed to get service territories: {e}")
         service_territories = {"type": "FeatureCollection", "features": []}
+        service_territories_failed = True
+    else:
+        service_territories_failed = False
+    coverage_utilities = (
+        None if service_territories_failed else find_coverage_utilities(service_territories, boundary_wkb_hex)
+    )
 
     # Initialize result structure
     result: Dict[str, Any] = {
         "capacity_mw_ac": mw_ac,
         "project_type": "small" if mw_ac < 10 else "large",
-        "service_territories": service_territories
+        "service_territories": service_territories,
+        "service_territories_failed": service_territories_failed,
+        "coverage_utilities": coverage_utilities,
     }
 
     try:

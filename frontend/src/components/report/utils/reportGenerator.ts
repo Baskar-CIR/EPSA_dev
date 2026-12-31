@@ -686,6 +686,14 @@ export async function generateReport(
         sectionName: "electrical-infrastructure",
         title: "Electrical Infrastructure",
         electricalInfrastructureData: {
+          interconnection_procedures: electricalInfraData.interconnection_procedures ?? null,
+          interconnection_source: electricalInfraData.interconnection_source ?? null,
+          interconnection_status:
+            electricalInfraData.interconnection_procedures === undefined
+              ? "not_generated"
+              : electricalInfraData.interconnection_procedures === null
+                ? "error"
+                : "ok",
           service_territories: (
             electricalInfraData.service_territories?.features || []
           )
